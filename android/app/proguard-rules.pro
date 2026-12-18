@@ -1,0 +1,3 @@
+-keep class com.nothing.phone3.glyph.** { *; }
+-keepclassmembers class com.nothing.phone3.glyph.** { *; }
+-dontwarn android.app.**

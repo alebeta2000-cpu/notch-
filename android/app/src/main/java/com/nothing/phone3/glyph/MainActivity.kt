@@ -192,6 +192,24 @@ fun NothingIslandControlScreen() {
                 onClick = {
                     IslandNotificationListener.updateState {
                         it.copy(
+                            activeType = IslandActivityType.SPOTIFY,
+                            appLabel = "Spotify",
+                            title = "Midnight Pulse",
+                            subtitle = "Nothing Sound · Spotify",
+                            isPlaying = true,
+                            isExpanded = true
+                        )
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
+            ) {
+                Text("Spotify")
+            }
+            Button(
+                onClick = {
+                    IslandNotificationListener.updateState {
+                        it.copy(
                             activeType = IslandActivityType.WHATSAPP,
                             appLabel = "WhatsApp",
                             title = "WhatsApp · Álex",
@@ -203,7 +221,7 @@ fun NothingIslandControlScreen() {
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
             ) {
-                Text("Test WhatsApp")
+                Text("WhatsApp")
             }
             Button(
                 onClick = {
@@ -220,7 +238,7 @@ fun NothingIslandControlScreen() {
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
             ) {
-                Text("Test IG")
+                Text("IG")
             }
         }
     }

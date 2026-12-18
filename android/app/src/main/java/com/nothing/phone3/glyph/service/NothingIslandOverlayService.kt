@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
@@ -29,6 +30,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -54,10 +63,6 @@ import com.nothing.phone3.glyph.model.IslandActivityType
 import com.nothing.phone3.glyph.model.IslandState
 import com.nothing.phone3.glyph.ui.theme.NothingColors
 
-/**
- * Renderiza el Notch Dinámico centrado sobre la cámara frontal (punch-hole)
- * respetando siempre el espacio de la hora (izquierda) y batería/señal (derecha).
- */
 class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     private lateinit var windowManager: WindowManager
@@ -91,15 +96,11 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         }
         val notification = Notification.Builder(this, channelId)
             .setContentTitle("Nothing Notch activo")
-            .setContentText("Adaptado al punch-hole sin cubrir la barra de estado")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentText("Spotify, WhatsApp, Instagram y llamadas en tu notch")
+            .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                101,
-                notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
+            startForeground(101, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(101, notification)
         }
@@ -113,7 +114,6 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         val density = resources.displayMetrics.density
         val screenWidthDp = (metrics.bounds.width() / density).toInt()
 
-        // Reserva segura de 88dp a izquierda (hora) y derecha (señal/batería)
         val safeCompactMaxDp = (screenWidthDp - 176).coerceIn(112, 176)
         val cutoutTopPx = cutout?.boundingRects?.firstOrNull()?.top ?: (8 * density).toInt()
 
@@ -180,7 +180,9 @@ fun NothingIslandCapsule(
     val corner = if (state.isExpanded) 26.dp else 20.dp
 
     val hideSensitive = state.isDeviceLocked && state.hideContentOnLockScreen
+    val isMedia = state.activeType == IslandActivityType.SPOTIFY || state.activeType == IslandActivityType.MUSIC
     val accentDot = when (state.activeType) {
+        IslandActivityType.SPOTIFY -> Color(0xFF1DB954)
         IslandActivityType.WHATSAPP -> Color(0xFF25D366)
         IslandActivityType.CALL -> Color(0xFF16A34A)
         IslandActivityType.INSTAGRAM -> Color(0xFFE1306C)
@@ -220,7 +222,11 @@ fun NothingIslandCapsule(
                             .background(accentDot)
                     )
                     Text(
-                        text = state.appLabel.ifBlank { state.title },
+                        text = if (state.activeType == IslandActivityType.SPOTIFY) {
+                            state.title.ifBlank { "Spotify" }
+                        } else {
+                            state.appLabel.ifBlank { state.title }
+                        },
                         color = NothingColors.OffWhite,
                         fontSize = 10.sp,
                         maxLines = 1,
@@ -230,7 +236,7 @@ fun NothingIslandCapsule(
                 }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -238,7 +244,8 @@ fun NothingIslandCapsule(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Box(
                             modifier = Modifier
@@ -263,13 +270,46 @@ fun NothingIslandCapsule(
                     )
                 }
                 Text(
-                    text = if (hideSensitive) "Contenido oculto en pantalla de bloqueo"
+                    text = if (hideSensitive && !isMedia) "Contenido oculto en pantalla de bloqueo"
                     else state.subtitle.ifBlank { "Sin notificaciones activas" },
                     color = NothingColors.MutedGray,
                     fontSize = 12.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+
+                if (isMedia) {
+                    val progress = if (state.mediaDurationMs > 0L) {
+                        (state.mediaPositionMs.toFloat() / state.mediaDurationMs.toFloat()).coerceIn(0f, 1f)
+                    } else 0.35f
+
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        color = accentDot,
+                        trackColor = Color(0xFF26262B),
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape)
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { IslandNotificationListener.skipPrevious() }) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Anterior", tint = NothingColors.OffWhite)
+                        }
+                        IconButton(onClick = { IslandNotificationListener.togglePlayPause() }) {
+                            Icon(
+                                imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = "Reproducir o pausar",
+                                tint = accentDot
+                            )
+                        }
+                        IconButton(onClick = { IslandNotificationListener.skipNext() }) {
+                            Icon(Icons.Default.SkipNext, contentDescription = "Siguiente", tint = NothingColors.OffWhite)
+                        }
+                    }
+                }
             }
         }
     }

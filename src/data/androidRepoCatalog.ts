@@ -70,11 +70,11 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/model/IslandState.kt',
       language: 'kotlin',
-      summary: 'Estados de WhatsApp, Instagram, Llamadas, Música y privacidad',
+      summary: 'Estados de Spotify, WhatsApp, Instagram, Llamadas y privacidad',
       content: `package com.nothing.phone3.glyph.model
 
 enum class IslandActivityType {
-    IDLE, WHATSAPP, INSTAGRAM, CALL, MUSIC, TIMER, CHARGING, APP_NOTIFICATION
+    IDLE, WHATSAPP, INSTAGRAM, SPOTIFY, CALL, MUSIC, TIMER, CHARGING, APP_NOTIFICATION
 }
 
 data class IslandState(
@@ -86,6 +86,8 @@ data class IslandState(
     val title: String = "",
     val subtitle: String = "",
     val isPlaying: Boolean = false,
+    val mediaPositionMs: Long = 0L,
+    val mediaDurationMs: Long = 0L,
     val isDeviceLocked: Boolean = false,
     val hideContentOnLockScreen: Boolean = true,
     val allowAllApps: Boolean = true,
@@ -97,12 +99,16 @@ data class IslandState(
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/IslandNotificationListener.kt',
       language: 'kotlin',
-      summary: 'Captura WhatsApp, Instagram, Llamadas y todas las apps solo en RAM',
+      summary: 'Control real de Spotify (MediaSessionManager), WhatsApp, IG y llamadas',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.KeyguardManager
 import android.app.Notification
 import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.nothing.phone3.glyph.model.IslandActivityType
@@ -116,8 +122,18 @@ class IslandNotificationListener : NotificationListenerService() {
     companion object {
         private val _islandState = MutableStateFlow(IslandState())
         val islandState: StateFlow<IslandState> = _islandState.asStateFlow()
+        private var activeMediaController: MediaController? = null
 
         fun updateState(transform: (IslandState) -> IslandState) = _islandState.update(transform)
+
+        fun togglePlayPause() {
+            val c = activeMediaController ?: return
+            val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
+            if (playing) c.transportControls.pause() else c.transportControls.play()
+        }
+
+        fun skipNext() = activeMediaController?.transportControls?.skipToNext()
+        fun skipPrevious() = activeMediaController?.transportControls?.skipToPrevious()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -127,6 +143,7 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val type = when {
             category == Notification.CATEGORY_CALL -> IslandActivityType.CALL
+            pkg.contains("spotify") -> IslandActivityType.SPOTIFY
             category == Notification.CATEGORY_TRANSPORT -> IslandActivityType.MUSIC
             pkg.contains("whatsapp") -> IslandActivityType.WHATSAPP
             pkg.contains("instagram") -> IslandActivityType.INSTAGRAM
@@ -143,6 +160,7 @@ class IslandNotificationListener : NotificationListenerService() {
             it.copy(
                 activeType = type,
                 packageName = sbn.packageName,
+                appLabel = if (type == IslandActivityType.SPOTIFY) "Spotify" else it.appLabel,
                 title = title,
                 subtitle = text,
                 isDeviceLocked = keyguard.isKeyguardLocked

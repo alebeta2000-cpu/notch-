@@ -5,9 +5,12 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
-    name: Build Nothing Phone (3) Debug APK
+    name: Build Nothing Phone (3) Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -20,17 +23,50 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Instalar Android SDK 35
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+
       - name: Configurar Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
 
-      - name: Compilar APK (assembleDebug)
-        working-directory: android
-        run: gradle assembleDebug --no-daemon
+      - name: Generar firma Release
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/release.jks" \
+            -storepass "nothing-notch-release" \
+            -keypass "nothing-notch-release" \
+            -alias "nothingnotch" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Nothing Notch, O=LocalApp, C=ES"
 
-      - name: Subir APK descargable
+      - name: Compilar APK Release (assembleRelease)
+        working-directory: android
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASS: nothing-notch-release
+          KEY_ALIAS: nothingnotch
+          KEY_PASS: nothing-notch-release
+        run: gradle assembleRelease --no-daemon
+
+      - name: Preparar APK firmado
+        run: cp android/app/build/outputs/apk/release/app-release.apk NothingNotch-Phone3.apk
+
+      - name: Subir APK en Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: NothingNotch-Phone3-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: NothingNotch-Phone3.apk
+
+      - name: Publicar APK en GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Nothing Notch APK (Nothing Phone 3)
+          files: NothingNotch-Phone3.apk
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

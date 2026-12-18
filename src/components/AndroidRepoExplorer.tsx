@@ -122,21 +122,21 @@ export const AndroidRepoExplorer: React.FC<AndroidRepoExplorerProps> = ({
 
       <div className="bg-[#141417] border border-[#26262B] rounded-2xl p-5 grid grid-cols-1 md:grid-cols-3 gap-6">
         <div>
-          <div className="text-xs font-semibold text-[#F4F4F5]">01. Sube a GitHub</div>
+          <div className="text-xs font-semibold text-[#F4F4F5]">01. Sube el proyecto a GitHub</div>
           <p className="text-xs text-[#9CA3AF] mt-1 leading-relaxed">
-            Usa el botón de GitHub en el chat para crear tu repositorio. Incluye un flujo automático que compila el APK en la nube.
+            Pulsa el botón <span className="font-mono text-[#D4D4D8]">GitHub</span> en el chat para crear tu repositorio. El botón de arriba solo descarga el código fuente en ZIP para Android Studio.
           </p>
         </div>
         <div>
-          <div className="text-xs font-semibold text-[#F4F4F5]">02. Descarga el APK en tu móvil</div>
+          <div className="text-xs font-semibold text-[#F4F4F5]">02. Descarga el APK en Releases</div>
           <p className="text-xs text-[#9CA3AF] mt-1 leading-relaxed">
-            En tu repositorio de GitHub entra a <span className="font-mono text-[#D4D4D8]">Actions &rarr; Compilar APK</span> y descarga el archivo <span className="font-mono text-[#D4D4D8]">NothingNotch-Phone3-APK</span> en tu Nothing Phone (3).
+            Espera 2 minutos tras subir a GitHub, entra a la sección <span className="font-mono text-[#D4D4D8]">Releases</span> de tu repositorio (o a <span className="font-mono text-[#D4D4D8]">Actions</span>) y descarga directo <span className="font-mono text-[#D4D4D8]">NothingNotch-Phone3.apk</span>.
           </p>
         </div>
         <div>
-          <div className="text-xs font-semibold text-[#F4F4F5]">03. Instala y da permisos</div>
+          <div className="text-xs font-semibold text-[#F4F4F5]">03. Instala en tu Nothing Phone (3)</div>
           <p className="text-xs text-[#9CA3AF] mt-1 leading-relaxed">
-            Abre el <span className="font-mono text-[#D4D4D8]">app-debug.apk</span> en tu teléfono, acepta instalar apps desconocidas y activa superposición + notificaciones dentro de la app.
+            Toca <span className="font-mono text-[#D4D4D8]">NothingNotch-Phone3.apk</span> en tu teléfono, acepta instalar apps de orígenes desconocidos y activa los 2 permisos dentro de la app.
           </p>
         </div>
       </div>

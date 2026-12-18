@@ -33,7 +33,7 @@ const ACTIVITIES: {
   {id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle},
   {id: 'instagram', label: 'Instagram', icon: Instagram},
   {id: 'call', label: 'Llamada', icon: Phone},
-  {id: 'music', label: 'Música', icon: Disc3},
+  {id: 'music', label: 'Spotify', icon: Disc3},
   {id: 'timer', label: 'Temporizador', icon: Clock},
   {id: 'charging', label: 'Carga rápida', icon: BatteryCharging},
   {id: 'other_app', label: 'Otras apps', icon: Bell},

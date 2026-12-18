@@ -248,7 +248,7 @@ export default function App() {
                 Notch Dinámico ligero y seguro para Nothing Phone (3)
               </h1>
               <p className="text-sm text-[#9CA3AF] max-w-2xl leading-relaxed">
-                Diseñado al estilo iPhone con estética Nothing OS, sin usar Glyph y respetando siempre la hora y la batería. Recibe WhatsApp, Instagram, llamadas, música y cualquier app sin permisos de Internet.
+                Diseñado al estilo iPhone con estética Nothing OS, sin usar Glyph y respetando siempre la hora y la batería. Controla Spotify y recibe WhatsApp, Instagram, llamadas y cualquier app sin permisos de Internet.
               </p>
             </section>
 

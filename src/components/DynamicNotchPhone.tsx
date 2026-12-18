@@ -128,7 +128,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
       case 'music':
         return (
           <Disc3
-            className={`w-3.5 h-3.5 text-[#D71921] ${isPlaying ? 'animate-spin' : ''}`}
+            className={`w-3.5 h-3.5 text-[#1DB954] ${isPlaying ? 'animate-spin' : ''}`}
             style={{animationDuration: '3s'}}
           />
         );
@@ -169,7 +169,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
             {[0, 1, 2].map((bar) => (
               <span
                 key={bar}
-                className="w-[2px] rounded-full bg-[#D71921] transition-all duration-150"
+                className="w-[2px] rounded-full bg-[#1DB954] transition-all duration-150"
                 style={{
                   height: `${isPlaying ? 4 + ((tick + bar * 2) % 4) * 2 : 3}px`,
                 }}
@@ -357,7 +357,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-[#18181D] border border-[#2C2C34] flex items-center justify-center shrink-0">
                   <Disc3
-                    className={`w-4 h-4 text-[#D71921] ${isPlaying ? 'animate-spin' : ''}`}
+                    className={`w-4 h-4 text-[#1DB954] ${isPlaying ? 'animate-spin' : ''}`}
                     style={{animationDuration: '4s'}}
                   />
                 </div>
@@ -365,7 +365,9 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                   <div className="text-xs font-semibold text-[#F4F4F5] truncate">
                     {track.title}
                   </div>
-                  <div className="text-[11px] text-[#9CA3AF] truncate">{track.artist}</div>
+                  <div className="text-[11px] text-[#9CA3AF] truncate">
+                    Spotify · {track.artist}
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -381,7 +383,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                   type="button"
                   onClick={onTogglePlay}
                   aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-                  className="w-7 h-7 rounded-full bg-[#F4F4F5] text-black flex items-center justify-center"
+                  className="w-7 h-7 rounded-full bg-[#1DB954] text-black flex items-center justify-center"
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
                 </button>
@@ -399,7 +401,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
             <div className="flex items-center gap-2 text-[10px] font-mono text-[#9CA3AF] tabular-nums">
               <span>{formatSec(musicElapsed)}</span>
               <div className="flex-1 h-1 rounded-full bg-[#26262B] overflow-hidden">
-                <div className="h-full bg-[#F4F4F5]" style={{width: `${pct}%`}} />
+                <div className="h-full bg-[#1DB954]" style={{width: `${pct}%`}} />
               </div>
               <span>{formatSec(track.durationSec)}</span>
             </div>
@@ -559,7 +561,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                       <Clock className="w-3 h-3 text-[#D71921]" />
                     )}
                     {secondaryActivity === 'music' && (
-                      <Disc3 className="w-3 h-3 text-[#F4F4F5]" />
+                      <Disc3 className="w-3 h-3 text-[#1DB954]" />
                     )}
                     {secondaryActivity === 'charging' && (
                       <BatteryCharging className="w-3 h-3 text-[#16A34A]" />
@@ -617,7 +619,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                         {id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle},
                         {id: 'instagram', label: 'Instagram', icon: Instagram},
                         {id: 'call', label: 'Llamada', icon: Phone},
-                        {id: 'music', label: 'Música', icon: Disc3},
+                        {id: 'music', label: 'Spotify', icon: Disc3},
                       ] as const
                     ).map((app) => (
                       <button
