@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Nothing Island</string>
+    <string name="glyph_service_desc">Notch dinámico estilo iPhone adaptado a Nothing Phone (3)</string>
+    <string name="notification_listener_label">Nothing Island Live Activities</string>
+</resources>
