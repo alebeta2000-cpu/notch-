@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -62,11 +63,28 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nothing.phone3.glyph.model.IslandActivityType
 import com.nothing.phone3.glyph.model.IslandState
 import com.nothing.phone3.glyph.ui.theme.NothingColors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
+    companion object {
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+    }
+
     private lateinit var windowManager: WindowManager
     private var overlayView: ComposeView? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private var baseCutoutCenterYPx: Int = 0
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
 
@@ -75,6 +93,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
@@ -82,6 +101,15 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
 
         startForegroundNotification()
         attachOverlay()
+        observePositionUpdates()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        updateOverlayY(
+            verticalOffsetDp = IslandNotificationListener.islandState.value.verticalOffsetDp,
+            compactHeightDp = IslandNotificationListener.islandState.value.compactHeightDp
+        )
+        return START_STICKY
     }
 
     private fun startForegroundNotification() {
@@ -106,29 +134,66 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         }
     }
 
+    private fun computeYForCamera(verticalOffsetDp: Int, compactHeightDp: Int): Int {
+        val density = resources.displayMetrics.density
+        val pillHeightPx = (compactHeightDp * density).toInt()
+        val userOffsetPx = (verticalOffsetDp * density).toInt()
+        val centeredOnCutout = baseCutoutCenterYPx - (pillHeightPx / 2)
+        return (centeredOnCutout + userOffsetPx).coerceAtLeast((-12 * density).toInt())
+    }
+
     private fun attachOverlay() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val metrics = windowManager.currentWindowMetrics
-        val cutout = metrics.windowInsets.displayCutout
+        val insets = metrics.windowInsets
+        val cutout = insets.displayCutout
         val density = resources.displayMetrics.density
         val screenWidthDp = (metrics.bounds.width() / density).toInt()
 
+        // Reserva segura para no tapar hora (izq) ni batería/señal (der)
         val safeCompactMaxDp = (screenWidthDp - 176).coerceIn(112, 176)
-        val cutoutTopPx = cutout?.boundingRects?.firstOrNull()?.top ?: (8 * density).toInt()
+
+        // Calcula el centro vertical exacto de la cámara frontal (DisplayCutout)
+        val cutoutRect = cutout?.boundingRects?.firstOrNull()
+        val statusBarHeight = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+        baseCutoutCenterYPx = when {
+            cutoutRect != null && cutoutRect.height() > 0 -> cutoutRect.centerY()
+            statusBarHeight > 0 -> statusBarHeight / 2
+            else -> (20 * density).toInt()
+        }
+
+        val initialState = IslandNotificationListener.islandState.value
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = cutoutTopPx
+            x = 0
+            y = computeYForCamera(initialState.verticalOffsetDp, initialState.compactHeightDp)
+
+            // CLAVE en Android 11–15: permite dibujar dentro de la barra de estado y sobre el punch-hole
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+
+            // Evita que Android empuje el notch hacia abajo fuera de la barra de notificaciones
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                fitInsetsSides = 0
+            }
         }
+        overlayParams = params
 
         val view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@NothingIslandOverlayService)
@@ -155,8 +220,40 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         windowManager.addView(view, params)
     }
 
+    private fun observePositionUpdates() {
+        serviceScope.launch {
+            IslandNotificationListener.islandState
+                .map { it.verticalOffsetDp to it.compactHeightDp }
+                .distinctUntilChanged()
+                .collect { (offsetDp, heightDp) ->
+                    updateOverlayY(offsetDp, heightDp)
+                }
+        }
+    }
+
+    private fun updateOverlayY(verticalOffsetDp: Int, compactHeightDp: Int) {
+        val view = overlayView ?: return
+        val params = overlayParams ?: return
+        params.y = computeYForCamera(verticalOffsetDp, compactHeightDp)
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (_: IllegalArgumentException) {
+            // Vista aún no adjunta o ya removida
+        }
+    }
+
     override fun onDestroy() {
-        overlayView?.let { windowManager.removeView(it) }
+        isRunning = false
+        serviceScope.cancel()
+        overlayView?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+                // Ignorar si ya fue removida
+            }
+        }
+        overlayView = null
+        overlayParams = null
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
     }
@@ -171,13 +268,14 @@ fun NothingIslandCapsule(
     onToggleExpand: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val compactHeight = state.compactHeightDp.coerceIn(24, 38).dp
     val compactWidth = if (state.activeType == IslandActivityType.IDLE) {
-        44.dp
+        68.dp
     } else {
         minOf(state.maxCompactWidthDp, safeCompactMaxDp).dp
     }
     val targetWidth = if (state.isExpanded) 320.dp else compactWidth
-    val corner = if (state.isExpanded) 26.dp else 20.dp
+    val corner = if (state.isExpanded) 26.dp else (compactHeight / 2)
 
     val hideSensitive = state.isDeviceLocked && state.hideContentOnLockScreen
     val isMedia = state.activeType == IslandActivityType.SPOTIFY || state.activeType == IslandActivityType.MUSIC
@@ -203,14 +301,20 @@ fun NothingIslandCapsule(
                     stiffness = Spring.StiffnessMedium
                 )
             )
-            .padding(
-                horizontal = if (state.isExpanded) 16.dp else 10.dp,
-                vertical = if (state.isExpanded) 14.dp else 6.dp
-            )
+            .then(
+                if (state.isExpanded) {
+                    Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                } else {
+                    Modifier
+                        .height(compactHeight)
+                        .padding(horizontal = 10.dp)
+                }
+            ),
+        contentAlignment = Alignment.Center
     ) {
         if (!state.isExpanded) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(20.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {

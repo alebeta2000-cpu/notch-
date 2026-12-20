@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +38,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nothing.phone3.glyph.model.IslandActivityType
 import com.nothing.phone3.glyph.service.IslandNotificationListener
 import com.nothing.phone3.glyph.service.NothingIslandOverlayService
@@ -55,15 +61,44 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun NothingIslandControlScreen() {
     val context = LocalContext.current
-    var maxCompactWidth by remember { mutableFloatStateOf(148f) }
-    var allowAllApps by remember { mutableStateOf(true) }
-    var hideOnLockScreen by remember { mutableStateOf(true) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var canDrawOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var serviceRunning by remember { mutableStateOf(NothingIslandOverlayService.isRunning) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canDrawOverlay = Settings.canDrawOverlays(context)
+                serviceRunning = NothingIslandOverlayService.isRunning
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var verticalOffset by remember {
+        mutableFloatStateOf(IslandNotificationListener.islandState.value.verticalOffsetDp.toFloat())
+    }
+    var compactHeight by remember {
+        mutableFloatStateOf(IslandNotificationListener.islandState.value.compactHeightDp.toFloat())
+    }
+    var maxCompactWidth by remember {
+        mutableFloatStateOf(IslandNotificationListener.islandState.value.maxCompactWidthDp.toFloat())
+    }
+    var allowAllApps by remember {
+        mutableStateOf(IslandNotificationListener.islandState.value.allowAllApps)
+    }
+    var hideOnLockScreen by remember {
+        mutableStateOf(IslandNotificationListener.islandState.value.hideContentOnLockScreen)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(NothingColors.PureBlack)
-            .padding(horizontal = 20.dp, vertical = 24.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
@@ -84,7 +119,7 @@ fun NothingIslandControlScreen() {
                 .background(NothingColors.SurfaceDark)
                 .border(1.dp, NothingColors.BorderHairline, RoundedCornerShape(16.dp))
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Button(
                 onClick = {
@@ -94,18 +129,27 @@ fun NothingIslandControlScreen() {
                             Uri.parse("package:${context.packageName}")
                         )
                         context.startActivity(intent)
+                    } else if (serviceRunning) {
+                        context.stopService(Intent(context, NothingIslandOverlayService::class.java))
+                        serviceRunning = false
                     } else {
                         context.startForegroundService(
                             Intent(context, NothingIslandOverlayService::class.java)
                         )
+                        serviceRunning = true
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = NothingColors.NothingRed)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (serviceRunning) Color(0xFF2B2B34) else NothingColors.NothingRed
+                )
             ) {
                 Text(
-                    if (Settings.canDrawOverlays(context)) "Iniciar Nothing Notch"
-                    else "Conceder permiso de superposición"
+                    when {
+                        !canDrawOverlay -> "Conceder permiso de superposición"
+                        serviceRunning -> "Detener Nothing Notch"
+                        else -> "Iniciar Nothing Notch"
+                    }
                 )
             }
 
@@ -116,7 +160,7 @@ fun NothingIslandControlScreen() {
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
             ) {
-                Text("Permitir WhatsApp, Instagram y Llamadas")
+                Text("Permitir Spotify, WhatsApp, IG y Llamadas")
             }
         }
 
@@ -127,8 +171,48 @@ fun NothingIslandControlScreen() {
                 .background(NothingColors.SurfaceDark)
                 .border(1.dp, NothingColors.BorderHairline, RoundedCornerShape(16.dp))
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Text(
+                text = "Ajuste vertical sobre la cámara: ${verticalOffset.toInt()} dp",
+                color = NothingColors.OffWhite,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Slider(
+                value = verticalOffset,
+                onValueChange = { next ->
+                    verticalOffset = next
+                    IslandNotificationListener.updateState {
+                        it.copy(verticalOffsetDp = next.toInt())
+                    }
+                },
+                valueRange = -20f..20f,
+                colors = SliderDefaults.colors(
+                    thumbColor = NothingColors.NothingRed,
+                    activeTrackColor = NothingColors.NothingRed
+                )
+            )
+
+            Text(
+                text = "Altura del notch: ${compactHeight.toInt()} dp",
+                color = NothingColors.OffWhite,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Slider(
+                value = compactHeight,
+                onValueChange = { next ->
+                    compactHeight = next
+                    IslandNotificationListener.updateState {
+                        it.copy(compactHeightDp = next.toInt())
+                    }
+                },
+                valueRange = 24f..38f,
+                colors = SliderDefaults.colors(
+                    thumbColor = NothingColors.NothingRed,
+                    activeTrackColor = NothingColors.NothingRed
+                )
+            )
+
             Text(
                 text = "Ancho máximo sin tapar hora ni batería: ${maxCompactWidth.toInt()} dp",
                 color = NothingColors.OffWhite,

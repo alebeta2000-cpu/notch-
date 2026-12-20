@@ -26,6 +26,8 @@ data class IslandState(
     val isDeviceLocked: Boolean = false,
     val hideContentOnLockScreen: Boolean = true,
     val allowAllApps: Boolean = true,
-    val topMarginDp: Int = 8,
+    val topMarginDp: Int = 0,
+    val verticalOffsetDp: Int = 0,
+    val compactHeightDp: Int = 30,
     val maxCompactWidthDp: Int = 148
 )

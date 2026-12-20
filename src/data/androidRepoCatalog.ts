@@ -173,15 +173,16 @@ class IslandNotificationListener : NotificationListenerService() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/NothingIslandOverlayService.kt',
       language: 'kotlin',
-      summary: 'Notch centrado sobre DisplayCutout sin cubrir hora ni batería',
+      summary: 'Notch centrado sobre DisplayCutout dentro de la barra de estado (Android 14/15)',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.Service
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
-import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.WindowManager
 
 class NothingIslandOverlayService : Service() {
@@ -189,10 +190,33 @@ class NothingIslandOverlayService : Service() {
         super.onCreate()
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val metrics = wm.currentWindowMetrics
+        val insets = metrics.windowInsets
+        val cutoutRect = insets.displayCutout?.boundingRects?.firstOrNull()
         val density = resources.displayMetrics.density
-        val screenWidthDp = (metrics.bounds.width() / density).toInt()
-        val safeCompactMaxDp = (screenWidthDp - 176).coerceIn(112, 176)
-        // Posiciona la cápsula exactamente en DisplayCutout respetando hora y batería
+        val centerY = cutoutRect?.centerY()
+            ?: (insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top / 2)
+        val pillHeightPx = (30 * density).toInt()
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (centerY - pillHeightPx / 2).coerceAtLeast(0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                fitInsetsTypes = 0
+                fitInsetsSides = 0
+            }
+        }
+        // Se actualiza en vivo con los sliders de ajuste vertical, altura y ancho
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -202,7 +226,7 @@ class NothingIslandOverlayService : Service() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/MainActivity.kt',
       language: 'kotlin',
-      summary: 'Ajustes de permisos, filtro de apps y privacidad en bloqueo',
+      summary: 'Permisos, ajuste vertical/altura en vivo y privacidad en bloqueo',
       content: `package com.nothing.phone3.glyph
 
 import android.os.Bundle
@@ -225,7 +249,7 @@ class MainActivity : ComponentActivity() {
     {
       path: 'android/app/build.gradle.kts',
       language: 'gradle',
-      summary: 'Jetpack Compose + SavedState para Nothing OS 3.5 (SDK 35)',
+      summary: 'Jetpack Compose + Lifecycle Compose v1.0.2 (SDK 35)',
       content: `plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -239,8 +263,8 @@ android {
         applicationId = "com.nothing.phone3.glyph"
         minSdk = 34
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.2"
     }
 }
 `,
