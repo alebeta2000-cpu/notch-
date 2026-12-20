@@ -267,7 +267,7 @@ class MainActivity : ComponentActivity() {
     {
       path: 'android/app/build.gradle.kts',
       language: 'gradle',
-      summary: 'Jetpack Compose + Lifecycle Compose v1.0.5 (SDK 35)',
+      summary: 'Jetpack Compose + Lifecycle Compose v1.0.6 (SDK 35)',
       content: `plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -281,8 +281,8 @@ android {
         applicationId = "com.nothing.phone3.glyph"
         minSdk = 34
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = 7
+        versionName = "1.0.6"
     }
 }
 `,

@@ -280,13 +280,13 @@ class IslandNotificationListener : NotificationListenerService() {
             }
         }
 
-        fun openActiveApp(context: Context) {
+        fun openActiveApp(context: Context): Boolean {
             val state = _islandState.value
             val intent = state.contentIntent
             if (intent != null) {
                 try {
                     intent.send()
-                    return
+                    return true
                 } catch (_: PendingIntent.CanceledException) {
                     // Fallback al launcher del paquete
                 }
@@ -297,11 +297,13 @@ class IslandNotificationListener : NotificationListenerService() {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     try {
                         context.startActivity(launch)
+                        return true
                     } catch (_: Exception) {
                         // Ignorar si no se puede abrir
                     }
                 }
             }
+            return false
         }
 
         fun toggleCallMute(context: Context) {

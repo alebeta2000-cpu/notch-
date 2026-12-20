@@ -160,6 +160,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     private var overlayView: ComposeView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var targetCutoutCenterYPx: Int = 0
+    private var statusBarHeightPx: Int = 0
     private var hasAutoCalibratedScreenY: Boolean = false
     private var isViewLaidOut: Boolean = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -380,7 +381,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (isViewLaidOut) {
             val s = IslandNotificationListener.islandState.value.settings
-            updateOverlayPosition(s.verticalOffsetDp, s.horizontalOffsetDp, s.compactHeightDp)
+            updateOverlayPosition(s.verticalOffsetDp, s.horizontalOffsetDp, s.compactHeightDp, s.touchSafeMode)
         }
         return START_STICKY
     }
@@ -407,11 +408,20 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         }
     }
 
-    private fun computeDesiredScreenTopPx(verticalOffsetDp: Int, compactHeightDp: Int): Int {
+    private fun computeDesiredScreenTopPx(
+        verticalOffsetDp: Int,
+        compactHeightDp: Int,
+        touchSafeMode: Boolean
+    ): Int {
         val density = resources.displayMetrics.density
         val pillHeightPx = (compactHeightDp * density).toInt()
         val userOffsetPx = (verticalOffsetDp * density).toInt()
-        return targetCutoutCenterYPx - (pillHeightPx / 2) + userOffsetPx
+        return if (touchSafeMode) {
+            // Justo debajo de la franja de barra de estado para que 100% de los toques lleguen a la isla
+            statusBarHeightPx + (4 * density).toInt() + userOffsetPx
+        } else {
+            targetCutoutCenterYPx - (pillHeightPx / 2) + userOffsetPx
+        }
     }
 
     private fun attachOverlay() {
@@ -427,6 +437,11 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
 
         val cutoutRect = cutout?.boundingRects?.firstOrNull()
         val statusBarHeight = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+        statusBarHeightPx = when {
+            statusBarHeight > 0 -> statusBarHeight
+            cutoutRect != null && cutoutRect.bottom > 0 -> cutoutRect.bottom + (4 * density).toInt()
+            else -> (36 * density).toInt()
+        }
         targetCutoutCenterYPx = when {
             cutoutRect != null && cutoutRect.height() > 0 -> cutoutRect.centerY()
             statusBarHeight > 0 -> statusBarHeight / 2
@@ -448,7 +463,11 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = (initialSettings.horizontalOffsetDp * density).toInt()
-            y = computeDesiredScreenTopPx(initialSettings.verticalOffsetDp, initialSettings.compactHeightDp)
+            y = computeDesiredScreenTopPx(
+                initialSettings.verticalOffsetDp,
+                initialSettings.compactHeightDp,
+                initialSettings.touchSafeMode
+            )
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -490,8 +509,11 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                         } else if (state.activeType == IslandActivityType.IDLE) {
                             // No hacer nada en reposo
                         } else if (state.settings.allowGestures) {
-                            // Un toque abre la aplicación relacionada
-                            IslandNotificationListener.openActiveApp(ctx)
+                            // Un toque abre la app; si es prueba o no hay intent, expande los controles automáticamente
+                            val opened = IslandNotificationListener.openActiveApp(ctx)
+                            if (!opened) {
+                                IslandNotificationListener.updateState { it.copy(isExpanded = true) }
+                            }
                         } else {
                             IslandNotificationListener.updateState { it.copy(isExpanded = true) }
                         }
@@ -533,7 +555,8 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                 view.getLocationOnScreen(loc)
                 val desiredTopPx = computeDesiredScreenTopPx(
                     state.settings.verticalOffsetDp,
-                    state.settings.compactHeightDp
+                    state.settings.compactHeightDp,
+                    state.settings.touchSafeMode
                 )
                 val delta = desiredTopPx - loc[1]
 
@@ -558,16 +581,11 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     private fun observePositionUpdates() {
         serviceScope.launch {
             IslandNotificationListener.islandState
-                .map {
-                    Triple(
-                        it.settings.verticalOffsetDp,
-                        it.settings.horizontalOffsetDp,
-                        it.settings.compactHeightDp
-                    )
-                }
+                .map { it.settings }
+                .map { s -> listOf(s.verticalOffsetDp, s.horizontalOffsetDp, s.compactHeightDp, if (s.touchSafeMode) 1 else 0) }
                 .distinctUntilChanged()
-                .collect { (offsetY, offsetX, heightDp) ->
-                    updateOverlayPosition(offsetY, offsetX, heightDp)
+                .collect { values ->
+                    updateOverlayPosition(values[0], values[1], values[2], values[3] == 1)
                 }
         }
     }
@@ -575,7 +593,8 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     private fun updateOverlayPosition(
         verticalOffsetDp: Int,
         horizontalOffsetDp: Int,
-        compactHeightDp: Int
+        compactHeightDp: Int,
+        touchSafeMode: Boolean
     ) {
         if (!isViewLaidOut) return
         val view = overlayView ?: return
@@ -586,7 +605,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         val desiredXPx = (horizontalOffsetDp * density).toInt()
         val loc = IntArray(2)
         view.getLocationOnScreen(loc)
-        val desiredTopPx = computeDesiredScreenTopPx(verticalOffsetDp, compactHeightDp)
+        val desiredTopPx = computeDesiredScreenTopPx(verticalOffsetDp, compactHeightDp, touchSafeMode)
         val deltaY = desiredTopPx - loc[1]
 
         if (params.x != desiredXPx || abs(deltaY) >= 1) {

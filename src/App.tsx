@@ -18,7 +18,7 @@ import {createZipBlob} from './utils/zipBuilder';
 
 type SectionTab = 'simulator' | 'android';
 
-const CALIBRATION_KEY = 'nothing_notch_safe_cal_v4';
+const CALIBRATION_KEY = 'nothing_notch_safe_cal_v5';
 
 const TRACKS: TrackItem[] = [
   {
@@ -81,6 +81,8 @@ const DEFAULT_CALIBRATION: IslandCalibration = {
   privacyCam: false,
   privacyMic: false,
   enableGestures: true,
+  touchSafeMode: true,
+  cleanStatusBarPreview: false,
   hideOnLockScreen: true,
   allowAllApps: true,
   enabledApps: {

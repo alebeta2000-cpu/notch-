@@ -36,6 +36,7 @@ class IslandPrefs(context: Context) {
         allowPrivacyDots = prefs.getBoolean("allowPrivacyDots", true),
         allowSplitIsland = prefs.getBoolean("allowSplitIsland", true),
         allowGestures = prefs.getBoolean("allowGestures", true),
+        touchSafeMode = prefs.getBoolean("touchSafeMode", true),
         allowOtherApps = prefs.getBoolean("allowOtherApps", true),
         hideContentOnLockScreen = prefs.getBoolean("hideContentOnLockScreen", true)
     )
@@ -64,6 +65,7 @@ class IslandPrefs(context: Context) {
             .putBoolean("allowPrivacyDots", settings.allowPrivacyDots)
             .putBoolean("allowSplitIsland", settings.allowSplitIsland)
             .putBoolean("allowGestures", settings.allowGestures)
+            .putBoolean("touchSafeMode", settings.touchSafeMode)
             .putBoolean("allowOtherApps", settings.allowOtherApps)
             .putBoolean("hideContentOnLockScreen", settings.hideContentOnLockScreen)
             .apply()

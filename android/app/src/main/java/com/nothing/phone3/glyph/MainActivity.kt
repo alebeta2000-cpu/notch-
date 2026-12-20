@@ -45,7 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,12 +78,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun NothingIslandControlScreen() {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by IslandNotificationListener.islandState.collectAsState()
     val settings = state.settings
 
     var canDrawOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var serviceRunning by remember { mutableStateOf(NothingIslandOverlayService.isRunning) }
+    var copiedAdb by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -113,7 +117,7 @@ fun NothingIslandControlScreen() {
                 color = NothingColors.OffWhite
             )
             Text(
-                text = "v1.0.5 · Música, YouTube, Maps/Waze GPS, multitarea y gestos · 100% offline",
+                text = "v1.0.6 · Modo 100% táctil · Música, YouTube, Maps/Waze GPS · 100% offline",
                 style = MaterialTheme.typography.bodySmall,
                 color = NothingColors.MutedGray
             )
@@ -169,8 +173,51 @@ fun NothingIslandControlScreen() {
             )
         }
 
+        SectionCard(title = "¿Te estorba la barra de Wi-Fi y hora?") {
+            SettingToggle("Modo 100% táctil (justo debajo de la barra)", settings.touchSafeMode) {
+                update { s -> s.copy(touchSafeMode = it) }
+            }
+            Text(
+                text = "Android 14/15 captura los toques dentro de la barra de estado (Wi-Fi/hora). Al activar este modo, la isla baja 4 dp para que puedas tocarla, mantenerla presionada y deslizarla sin bajar la cortina.",
+                color = NothingColors.MutedGray,
+                fontSize = 11.sp
+            )
+            Button(
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                    } catch (_: Exception) {
+                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
+            ) {
+                Text("Ajustes de pantalla (ocultar iconos de barra)")
+            }
+            Text(
+                text = "Opcional sin root: si quieres ocultar Wi-Fi, 5G, VoLTE, reloj o iconos en Nothing OS por PC (ADB), copia este comando:",
+                color = NothingColors.MutedGray,
+                fontSize = 11.sp
+            )
+            val adbCmd = "adb shell settings put secure icon_blacklist wifi,mobile,volte,alarm_clock,bluetooth,volume"
+            OutlinedButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(adbCmd))
+                    copiedAdb = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (copiedAdb) "Comando ADB copiado" else "Copiar comando ADB para limpiar barra",
+                    color = NothingColors.OffWhite,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
         SectionCard(title = "Posición y tamaño") {
-            SettingSlider("Posición vertical (Y)", "${settings.verticalOffsetDp} dp", settings.verticalOffsetDp.toFloat(), -45f..30f) {
+            SettingSlider("Ajuste fino vertical (Y)", "${settings.verticalOffsetDp} dp", settings.verticalOffsetDp.toFloat(), -45f..30f) {
                 update { s -> s.copy(verticalOffsetDp = it.toInt()) }
             }
             SettingSlider("Posición horizontal (X)", "${settings.horizontalOffsetDp} dp", settings.horizontalOffsetDp.toFloat(), -20f..20f) {

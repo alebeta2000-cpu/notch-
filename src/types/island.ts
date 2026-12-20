@@ -75,6 +75,8 @@ export interface IslandCalibration {
   privacyCam: boolean;
   privacyMic: boolean;
   enableGestures: boolean;
+  touchSafeMode: boolean;
+  cleanStatusBarPreview: boolean;
   hideOnLockScreen: boolean;
   allowAllApps: boolean;
   enabledApps: {

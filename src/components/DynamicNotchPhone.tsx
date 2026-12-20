@@ -747,7 +747,13 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         >
           <div className="relative w-full h-full rounded-[34px] bg-[#0E0E12] border border-[#1E1E24] overflow-hidden flex flex-col">
             <div className="relative z-20 px-4 pt-2 h-10 grid grid-cols-[54px_1fr_54px] items-center">
-              <span className="font-mono text-[11px] font-medium text-[#F4F4F5] tabular-nums">15:00</span>
+              <span
+                className={`font-mono text-[11px] font-medium text-[#F4F4F5] tabular-nums transition-opacity duration-200 ${
+                  calibration.cleanStatusBarPreview ? 'opacity-0' : 'opacity-100'
+                }`}
+              >
+                15:00
+              </span>
 
               <div className="flex items-center justify-center gap-1">
                 <button
@@ -758,7 +764,9 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                   aria-label="Notch Nothing interactivo"
                   style={{
                     width: `${safeCompactWidth}px`,
-                    transform: `translate(${calibration.horizontalOffset}px, ${calibration.verticalOffset}px)`,
+                    transform: `translate(${calibration.horizontalOffset}px, ${
+                      calibration.verticalOffset + (calibration.touchSafeMode ? 26 : 0)
+                    }px)`,
                     transitionTimingFunction: calibration.bouncyAnimation
                       ? 'cubic-bezier(0.34, 1.56, 0.64, 1)'
                       : 'cubic-bezier(0.22, 1, 0.36, 1)',
@@ -793,8 +801,11 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                       e.stopPropagation();
                       onSwapSecondary();
                     }}
+                    style={{
+                      transform: `translateY(${calibration.touchSafeMode ? 26 : 0}px)`,
+                    }}
                     title="Intercambiar con actividad secundaria"
-                    className="w-7 h-7 rounded-full bg-[#000000] border border-[#2A2A32] hover:border-[#D71921] flex items-center justify-center shrink-0 transition-colors"
+                    className="w-7 h-7 rounded-full bg-[#000000] border border-[#2A2A32] hover:border-[#D71921] flex items-center justify-center shrink-0 transition-all duration-300"
                   >
                     {secondaryActivity === 'timer' && <Clock className="w-3 h-3 text-[#D71921]" />}
                     {secondaryActivity === 'music' && <Disc3 className="w-3 h-3 text-[#1DB954]" />}
@@ -806,7 +817,11 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                 )}
               </div>
 
-              <span className="font-mono text-[11px] font-medium text-[#F4F4F5] tabular-nums text-right">
+              <span
+                className={`font-mono text-[11px] font-medium text-[#F4F4F5] tabular-nums text-right transition-opacity duration-200 ${
+                  calibration.cleanStatusBarPreview ? 'opacity-0' : 'opacity-100'
+                }`}
+              >
                 5G {batteryPct}%
               </span>
             </div>
@@ -814,7 +829,9 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
             {expanded && !swipedHidden && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute left-3 right-3 top-[46px] z-30 rounded-[24px] bg-[#000000] border border-[#2E2E36] p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.85)] transition-all duration-150"
+                className={`absolute left-3 right-3 ${
+                  calibration.touchSafeMode ? 'top-[72px]' : 'top-[46px]'
+                } z-30 rounded-[24px] bg-[#000000] border border-[#2E2E36] p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.85)] transition-all duration-200`}
               >
                 {renderExpandedBody()}
               </div>

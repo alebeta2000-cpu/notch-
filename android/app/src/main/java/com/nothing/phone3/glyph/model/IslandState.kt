@@ -80,6 +80,7 @@ data class IslandSettings(
     val allowPrivacyDots: Boolean = true,
     val allowSplitIsland: Boolean = true,
     val allowGestures: Boolean = true,
+    val touchSafeMode: Boolean = true,
     val allowOtherApps: Boolean = true,
     val hideContentOnLockScreen: Boolean = true
 )

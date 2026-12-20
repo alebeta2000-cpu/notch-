@@ -224,6 +224,8 @@ export const IslandControlsPanel: React.FC<IslandControlsPanelProps> = ({
         <div className="flex flex-col gap-2 pt-2 border-t border-[#26262B]">
           {(
             [
+              {key: 'touchSafeMode', label: 'Modo 100% táctil (debajo de barra)', onLabel: 'Activo', offLabel: 'Cámara'},
+              {key: 'cleanStatusBarPreview', label: 'Vista previa sin Wi-Fi ni hora', onLabel: 'Limpio', offLabel: 'Normal'},
               {key: 'showCoverArt', label: 'Mostrar portadas (Spotify / YouTube)', onLabel: 'Activo', offLabel: 'Icono'},
               {key: 'bouncyAnimation', label: 'Animación elástica suave', onLabel: 'Elástica', offLabel: 'Directa'},
               {key: 'enableGestures', label: 'Gestos (toque / mantener / deslizar)', onLabel: 'Activo', offLabel: 'Simple'},
