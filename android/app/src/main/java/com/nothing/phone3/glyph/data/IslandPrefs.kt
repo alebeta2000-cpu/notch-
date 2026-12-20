@@ -34,6 +34,10 @@ class IslandPrefs(context: Context) {
         enablePopupWindow = prefs.getBoolean("enablePopupWindow", true),
         enableClipboardShelf = prefs.getBoolean("enableClipboardShelf", true),
         enableGamingHud = prefs.getBoolean("enableGamingHud", true),
+        showAppLaunchAnim = prefs.getBoolean("showAppLaunchAnim", true),
+        monochromeFocus = prefs.getBoolean("monochromeFocus", false),
+        enableContextualChips = prefs.getBoolean("enableContextualChips", true),
+        enableAirWaveGesture = prefs.getBoolean("enableAirWaveGesture", false),
         doubleTapAction = prefs.getString("doubleTapAction", "torch") ?: "torch",
         swipeLeftAction = prefs.getString("swipeLeftAction", "hide") ?: "hide",
         allowSpotify = prefs.getBoolean("allowSpotify", true),
@@ -85,6 +89,10 @@ class IslandPrefs(context: Context) {
             .putBoolean("enablePopupWindow", settings.enablePopupWindow)
             .putBoolean("enableClipboardShelf", settings.enableClipboardShelf)
             .putBoolean("enableGamingHud", settings.enableGamingHud)
+            .putBoolean("showAppLaunchAnim", settings.showAppLaunchAnim)
+            .putBoolean("monochromeFocus", settings.monochromeFocus)
+            .putBoolean("enableContextualChips", settings.enableContextualChips)
+            .putBoolean("enableAirWaveGesture", settings.enableAirWaveGesture)
             .putString("doubleTapAction", settings.doubleTapAction)
             .putString("swipeLeftAction", settings.swipeLeftAction)
             .putBoolean("allowSpotify", settings.allowSpotify)

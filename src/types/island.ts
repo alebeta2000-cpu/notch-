@@ -19,6 +19,10 @@ export type IslandActivity =
   | 'telegram'
   | 'clipboard'
   | 'tiktok'
+  | 'app_launch'
+  | 'pomodoro'
+  | 'telemetry'
+  | 'password'
   | 'other_app';
 
 export type NavDirection = 'straight' | 'right' | 'left' | 'uturn' | 'arrive';
@@ -82,6 +86,7 @@ export interface IslandCalibration {
   privacyMic: boolean;
   enableGestures: boolean;
   touchSafeMode: boolean;
+  monochromeFocus: boolean;
   cleanStatusBarPreview: boolean;
   hideOnLockScreen: boolean;
   allowAllApps: boolean;

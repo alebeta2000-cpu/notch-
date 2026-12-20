@@ -7,8 +7,10 @@ import {
   Clock,
   CreditCard,
   Disc3,
+  ExternalLink,
   Gauge,
   Instagram,
+  KeyRound,
   Layers,
   Lock,
   MessageCircle,
@@ -21,6 +23,7 @@ import {
   Sliders,
   Sparkles,
   Sun,
+  Timer,
   Trophy,
   VolumeX,
 } from 'lucide-react';
@@ -57,6 +60,8 @@ const LIVE_ACTIVITIES: {
   {id: 'sports', label: 'Deportes', icon: Trophy},
   {id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle},
   {id: 'telegram', label: 'Telegram', icon: MessageCircle},
+  {id: 'app_launch', label: 'App Launch', icon: ExternalLink},
+  {id: 'pomodoro', label: 'Focus 25m', icon: Timer},
 ];
 
 const SYSTEM_ALERTS: {
@@ -67,7 +72,9 @@ const SYSTEM_ALERTS: {
   {id: 'payment', label: 'Pago NFC', icon: CreditCard},
   {id: 'connectivity', label: 'Audífonos BT', icon: Bluetooth},
   {id: 'charging', label: 'Carga 67W', icon: BatteryCharging},
-  {id: 'clipboard', label: 'Portapapeles', icon: ClipboardList},
+  {id: 'clipboard', label: 'Stash', icon: ClipboardList},
+  {id: 'telemetry', label: 'Telemetría', icon: Gauge},
+  {id: 'password', label: 'Clave offline', icon: KeyRound},
   {id: 'system', label: 'Estado tel.', icon: VolumeX},
   {id: 'idle', label: 'Barra hora', icon: Layers},
 ];
@@ -234,12 +241,13 @@ export const IslandControlsPanel: React.FC<IslandControlsPanelProps> = ({
           {(
             [
               {key: 'touchSafeMode', label: 'Modo 100% táctil (debajo de barra)', onLabel: 'Activo', offLabel: 'Cámara'},
+              {key: 'monochromeFocus', label: 'Modo Monochrome Focus (1-bit)', onLabel: 'Mono', offLabel: 'Color'},
               {key: 'cleanStatusBarPreview', label: 'Vista previa sin Wi-Fi ni hora', onLabel: 'Limpio', offLabel: 'Normal'},
               {key: 'showCoverArt', label: 'Mostrar portadas (Spotify / YouTube)', onLabel: 'Activo', offLabel: 'Icono'},
-              {key: 'bouncyAnimation', label: 'Animación elástica suave', onLabel: 'Elástica', offLabel: 'Directa'},
+              {key: 'bouncyAnimation', label: 'Animación mecánica Nothing OS', onLabel: 'Nítida', offLabel: 'Directa'},
               {key: 'enableGestures', label: 'Gestos (toque / mantener / deslizar)', onLabel: 'Activo', offLabel: 'Simple'},
-              {key: 'privacyCam', label: 'Simular punto verde (Cámara)', onLabel: 'Cámara', offLabel: 'Apagado'},
-              {key: 'privacyMic', label: 'Simular punto naranja (Micrófono)', onLabel: 'Mic', offLabel: 'Apagado'},
+              {key: 'privacyCam', label: 'Simular alerta roja (Cámara)', onLabel: 'Cámara', offLabel: 'Apagado'},
+              {key: 'privacyMic', label: 'Simular alerta roja (Micrófono)', onLabel: 'Mic', offLabel: 'Apagado'},
             ] as const
           ).map((toggle) => (
             <div key={toggle.key} className="flex items-center justify-between gap-2">
@@ -282,7 +290,7 @@ export const IslandControlsPanel: React.FC<IslandControlsPanelProps> = ({
         <div className="pt-2 border-t border-[#26262B] flex items-start gap-2.5 text-xs text-[#9CA3AF]">
           <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            La app Android v1.3.0 cubre la cámara frontal, no desaparece en Ajustes (Accesibilidad), detecta la IA abierta, corrige llamadas colgadas de WhatsApp, muestra solo hora + Wi-Fi en reposo y se despliega/retrae desde la cámara al encender o apagar.
+            La app Android v1.4.0 incluye animación al abrir cada app, tarjeta limpia con botón de IA y sin textos recortados, Monochrome Focus, Pomodoro 25m con barra ambiental, detección offline (Maps/OTP/guías/enlaces), Stash, Telemetría, generador de claves offline y Air Wave por proximidad.
           </p>
         </div>
       </div>

@@ -12,9 +12,11 @@ import {
   CornerUpRight,
   CreditCard,
   Disc3,
+  ExternalLink,
   Flashlight,
   Gauge,
   Instagram,
+  KeyRound,
   Lock,
   MapPin,
   MessageCircle,
@@ -33,6 +35,7 @@ import {
   SkipForward,
   Sparkles,
   Sun,
+  Timer,
   Trophy,
   Undo2,
   VolumeX,
@@ -170,6 +173,8 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
   };
 
   const isIdle = activity === 'idle';
+  const isMono = calibration.monochromeFocus;
+  const privacyAlert = calibration.showPrivacyDots && (calibration.privacyCam || calibration.privacyMic);
   const isLockedScreen = backdrop === 'lockscreen';
   const hideSensitive = isLockedScreen && calibration.hideOnLockScreen;
   const isNav = activity === 'maps' || activity === 'waze';
@@ -267,6 +272,14 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         );
       case 'clipboard':
         return <ClipboardList className="w-3.5 h-3.5 text-[#94A3B8]" />;
+      case 'app_launch':
+        return <ExternalLink className="w-3.5 h-3.5 text-[#F4F4F5]" />;
+      case 'pomodoro':
+        return <Timer className="w-3.5 h-3.5 text-[#D71921]" />;
+      case 'telemetry':
+        return <Gauge className="w-3.5 h-3.5 text-[#38BDF8]" />;
+      case 'password':
+        return <KeyRound className="w-3.5 h-3.5 text-[#E4E4E7]" />;
       case 'charging':
         return <BatteryCharging className="w-3.5 h-3.5 text-[#16A34A]" />;
       case 'other_app':
@@ -278,12 +291,8 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
 
   const renderCompactRight = () => {
     if (swipedHidden) return null;
-    const dot = calibration.showPrivacyDots ? (
-      calibration.privacyCam ? (
-        <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] ml-1 shrink-0" title="Cámara en uso" />
-      ) : calibration.privacyMic ? (
-        <span className="w-1.5 h-1.5 rounded-full bg-[#F97316] ml-1 shrink-0" title="Micrófono en uso" />
-      ) : null
+    const dot = privacyAlert ? (
+      <span className="w-1.5 h-1.5 rounded-full bg-[#D71921] ml-1 shrink-0" title="Cámara o micrófono en uso" />
     ) : null;
 
     let inner: React.ReactNode = null;
@@ -370,7 +379,19 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         );
         break;
       case 'clipboard':
-        inner = <span className="text-[10px] font-medium text-[#94A3B8]">CLIP</span>;
+        inner = <span className="text-[10px] font-medium text-[#94A3B8] font-mono">STASH</span>;
+        break;
+      case 'app_launch':
+        inner = <span className="text-[9px] font-bold text-[#F4F4F5] font-mono">SPOTIFY</span>;
+        break;
+      case 'pomodoro':
+        inner = <span className="text-[10px] font-bold text-[#D71921] font-mono tabular-nums">24:59</span>;
+        break;
+      case 'telemetry':
+        inner = <span className="text-[9px] font-bold text-[#38BDF8] font-mono tabular-nums">86%·54%</span>;
+        break;
+      case 'password':
+        inner = <span className="text-[9px] font-bold text-[#E4E4E7] font-mono">CLAVE</span>;
         break;
       case 'charging':
         inner = <span className="font-mono text-[10px] text-[#22C55E] tabular-nums">67W</span>;
@@ -651,10 +672,69 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
       case 'clipboard':
         return (
           <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
-            <div className="text-[10px] font-mono text-[#9CA3AF] uppercase">Portapapeles · Últimos 5</div>
+            <div className="text-[10px] font-mono text-[#9CA3AF] uppercase">Stash & Portapapeles</div>
             {['https://github.com/nothing-notch', 'Nos vemos hoy a las 7 PM'].map((item) => (
               <div key={item} className="px-2.5 py-1.5 rounded-lg bg-[#1A1A20] text-[11px] text-[#F4F4F5] truncate">{item}</div>
             ))}
+          </div>
+        );
+
+      case 'app_launch':
+        return (
+          <div className="flex items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-[#18181E] border border-[#2A2A32] flex items-center justify-center shrink-0">
+                <ExternalLink className="w-4 h-4 text-[#F4F4F5]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono text-[#9CA3AF] uppercase">App Launch</div>
+                <div className="text-xs font-semibold text-[#F4F4F5] truncate">Abriendo Spotify</div>
+              </div>
+            </div>
+            <button type="button" onClick={onDismissActive} aria-label="Cerrar" className="w-6 h-6 rounded-full bg-[#141418] border border-[#292930] flex items-center justify-center text-[#9CA3AF]"><X className="w-3 h-3" /></button>
+          </div>
+        );
+
+      case 'pomodoro':
+        return (
+          <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-mono text-[#D71921] uppercase">Focus · Pomodoro</div>
+                <div className="font-mono text-lg font-bold text-[#F4F4F5] tabular-nums leading-none mt-0.5">24:59</div>
+              </div>
+              <button type="button" onClick={onDismissActive} aria-label="Cerrar" className="w-6 h-6 rounded-full bg-[#141418] border border-[#292930] flex items-center justify-center text-[#9CA3AF]"><X className="w-3 h-3" /></button>
+            </div>
+            <div className="flex gap-1">
+              {Array.from({length: 16}).map((_, i) => (
+                <span key={i} className={`flex-1 h-1 rounded-[1px] ${i < 13 ? (isMono ? 'bg-[#F4F4F5]' : 'bg-[#D71921]') : 'bg-[#23232A]'}`} />
+              ))}
+            </div>
+          </div>
+        );
+
+      case 'telemetry':
+        return (
+          <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
+            <div className="text-[10px] font-mono text-[#9CA3AF] uppercase">Pocket Telemetry</div>
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="rounded-lg bg-[#141418] border border-[#26262B] py-1.5"><div className="font-mono text-[11px] font-bold text-[#38BDF8]">Wi-Fi</div><div className="text-[9px] text-[#9CA3AF]">RED</div></div>
+              <div className="rounded-lg bg-[#141418] border border-[#26262B] py-1.5"><div className="font-mono text-[11px] font-bold text-[#F4F4F5]">{batteryPct}%</div><div className="text-[9px] text-[#9CA3AF]">BAT</div></div>
+              <div className="rounded-lg bg-[#141418] border border-[#26262B] py-1.5"><div className="font-mono text-[11px] font-bold text-[#38BDF8]">54%</div><div className="text-[9px] text-[#9CA3AF]">RAM</div></div>
+            </div>
+          </div>
+        );
+
+      case 'password':
+        return (
+          <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono text-[#E4E4E7] uppercase">Clave offline generada</span>
+              <button type="button" onClick={onDismissActive} aria-label="Cerrar" className="w-6 h-6 rounded-full bg-[#141418] border border-[#292930] flex items-center justify-center text-[#9CA3AF]"><X className="w-3 h-3" /></button>
+            </div>
+            <div className="px-2.5 py-2 rounded-lg bg-[#141418] border border-[#292930] font-mono text-xs text-center text-[#F4F4F5] tracking-wider">
+              kN9#xP4!mR2@vQ7z
+            </div>
           </div>
         );
 
@@ -863,9 +943,58 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
 
       default:
         return (
-          <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
-            <span className="inline-flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-[#D71921]" /> NOTHING NOTCH · OFFLINE</span>
-            <span className="font-mono text-[11px] text-[#D71921]">v1.3.0</span>
+          <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#D71921] shrink-0" />
+                  <span className="font-mono text-xs font-bold text-[#F4F4F5] tabular-nums">16:24</span>
+                  <span className="font-mono text-[9px] text-[#9CA3AF] uppercase">WI-FI · {batteryPct}%</span>
+                </div>
+                <div className="font-mono text-[9px] text-[#71717A] uppercase mt-0.5">
+                  {isMono ? 'FOCUS · MONOCROMO' : 'NOTHING OS · v1.4.0'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onSelectActivity('ai')}
+                  aria-label="Abrir IA"
+                  className={`w-7 h-7 rounded-full bg-[#16161B] border flex items-center justify-center ${
+                    isMono ? 'border-[#3E3E46] text-[#F4F4F5]' : 'border-[#A855F7]/50 text-[#D8B4FE]'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onCollapse}
+                  aria-label="Cerrar"
+                  className="w-7 h-7 rounded-full bg-[#141418] border border-[#292930] flex items-center justify-center text-[#9CA3AF]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  {id: 'clipboard', label: 'Stash'},
+                  {id: 'pomodoro', label: 'Focus'},
+                  {id: 'telemetry', label: 'Stats'},
+                  {id: 'password', label: 'Clave'},
+                ] as const
+              ).map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => onSelectActivity(chip.id)}
+                  className="py-1.5 rounded-lg bg-[#15151A] border border-[#282830] text-[10px] font-mono text-[#F4F4F5] hover:border-[#3E3E48]"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
           </div>
         );
     }
@@ -939,9 +1068,13 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                       ? 'cubic-bezier(0.32, 1.38, 0.48, 1)'
                       : 'cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
-                  className={`h-7 rounded-full bg-[#000000] px-2 flex items-center justify-between transition-all duration-[360ms] shrink-0 cursor-pointer ${
-                    calibration.showBorder ? 'border border-[#2A2A32] hover:border-[#3E3E48]' : 'border border-transparent'
-                  }`}
+                  className={`h-7 rounded-full bg-[#000000] px-2 flex items-center justify-between transition-all duration-[360ms] shrink-0 cursor-pointer relative overflow-hidden ${
+                    privacyAlert
+                      ? 'border border-[#D71921]'
+                      : calibration.showBorder
+                        ? 'border border-[#2A2A32] hover:border-[#3E3E48]'
+                        : 'border border-transparent'
+                  } ${isMono ? 'grayscale' : ''}`}
                 >
                   {swipedHidden ? (
                     <span className="w-full flex items-center justify-center">
@@ -1004,9 +1137,18 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                 }}
                 className={`absolute left-3 right-3 ${
                   calibration.touchSafeMode ? 'top-[72px]' : 'top-[46px]'
-                } z-30 rounded-[26px] bg-[#000000] border border-[#2E2E36] p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.85)] transition-all duration-300 origin-top`}
+                } z-30 rounded-[26px] bg-[#000000] border ${
+                  privacyAlert ? 'border-[#D71921]' : 'border-[#2E2E36]'
+                } p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.85)] transition-all duration-300 origin-top overflow-hidden ${
+                  isMono ? 'grayscale' : ''
+                }`}
               >
                 {renderExpandedBody()}
+                {activity === 'pomodoro' && (
+                  <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-white/10">
+                    <div className={`h-full w-4/5 ${isMono ? 'bg-white' : 'bg-[#D71921]'}`} />
+                  </div>
+                )}
               </div>
             )}
 

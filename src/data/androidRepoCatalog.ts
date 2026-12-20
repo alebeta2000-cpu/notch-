@@ -81,7 +81,7 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/model/IslandState.kt',
       language: 'kotlin',
-      summary: 'Estados v1.3.0: cubre cámara frontal, barra limpia hora+Wi-Fi, IA en vivo, TikTok animado y llamadas WA',
+      summary: 'Estados v1.4.0: App Launch, Focus Pomodoro, Telemetry, Password Gen, Monochrome Focus y contextual offline',
       content: `package com.nothing.phone3.glyph.model
 
 import android.graphics.Bitmap
@@ -128,7 +128,7 @@ class IslandPrefs(context: android.content.Context)
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/IslandNotificationListener.kt',
       language: 'kotlin',
-      summary: 'v1.3.0: anti-llamada colgada WA, IA instantánea (ChatGPT/Claude/Gemini/Grok/DeepSeek), multi-sesión Spotify↔YouTube',
+      summary: 'v1.4.0: Pomodoro, Stash, clave SecureRandom offline, detección OTP/Maps/guías/URL y multi-sesión media',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.KeyguardManager
@@ -202,7 +202,7 @@ class IslandNotificationListener : NotificationListenerService() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/NothingIslandOverlayService.kt',
       language: 'kotlin',
-      summary: 'v1.3.0: cubre cámara frontal, expansión fluida 120Hz, encendido/apagado animado, estilo Nothing OS y watchdog de llamadas',
+      summary: 'v1.4.0: tarjeta limpia sin cortes + botón IA, Monochrome Focus, barra Pomodoro, Walkman eq y Air Wave',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.Service
@@ -255,7 +255,7 @@ class NothingIslandOverlayService : Service() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/MainActivity.kt',
       language: 'kotlin',
-      summary: 'v1.3.0: apagado animado, atajos de notificaciones WhatsApp/Apps predeterminadas y toggles de barra limpia',
+      summary: 'v1.4.0: guía 2 pasos para ocultar barra de estado (Nothing OS + ADB), pruebas v1.4 y toggles Focus/Air Wave',
       content: `package com.nothing.phone3.glyph
 
 import android.os.Bundle
@@ -278,7 +278,7 @@ class MainActivity : ComponentActivity() {
     {
       path: 'android/app/build.gradle.kts',
       language: 'gradle',
-      summary: 'Jetpack Compose + Lifecycle Compose v1.3.0 + Accesibilidad privada (SDK 35)',
+      summary: 'Jetpack Compose + Lifecycle Compose v1.4.0 + Accesibilidad privada (SDK 35)',
       content: `plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -292,8 +292,8 @@ android {
         applicationId = "com.nothing.phone3.glyph"
         minSdk = 34
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.3.0"
+        versionCode = 13
+        versionName = "1.4.0"
     }
 }
 `,

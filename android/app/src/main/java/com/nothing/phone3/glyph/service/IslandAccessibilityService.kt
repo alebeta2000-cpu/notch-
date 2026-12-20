@@ -3,20 +3,20 @@ package com.nothing.phone3.glyph.service
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import com.nothing.phone3.glyph.model.IslandActivityType
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Servicio de accesibilidad 100% privado (canRetrieveWindowContent=false, sin INTERNET):
- * 1. Usa TYPE_ACCESSIBILITY_OVERLAY para que la isla funcione encima de la barra de estado,
- *    cubra la cámara frontal y NO desaparezca al abrir Ajustes.
- * 2. Detecta TikTok y qué app de IA estás usando (ChatGPT, Claude, Gemini, Perplexity,
- *    Copilot, Grok, DeepSeek, Meta AI) y los limpia automáticamente al salir.
- * 3. Detecta llamadas de WhatsApp/Telegram/Messenger y las LIMPIA al colgar para evitar
- *    que se quede trabado el estado de llamada.
+ * 1. Usa TYPE_ACCESSIBILITY_OVERLAY para cubrir la cámara frontal, responder siempre al toque
+ *    y NO desaparecer al abrir Ajustes.
+ * 2. Muestra una micro-animación mecánica Nothing OS cada vez que abres cualquier app.
+ * 3. Detecta TikTok, apps de IA (ChatGPT, Claude, Gemini, Perplexity, Copilot, Grok, DeepSeek, Meta AI)
+ *    y llamadas de WhatsApp/Telegram/Messenger (y las limpia automáticamente al colgar).
  */
 class IslandAccessibilityService : AccessibilityService() {
 
@@ -28,6 +28,21 @@ class IslandAccessibilityService : AccessibilityService() {
         @Volatile
         var currentForegroundPackage: String = ""
             private set
+
+        private val labelCache = ConcurrentHashMap<String, String>()
+
+        private val IGNORED_LAUNCHER_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.nothing.systemui",
+            "com.nothing.launcher",
+            "com.google.android.apps.nexuslauncher",
+            "com.android.launcher",
+            "com.android.launcher3",
+            "com.nothing.phone3.glyph",
+            "com.google.android.inputmethod.latin",
+            "com.android.inputmethod.latin"
+        )
 
         private val TIKTOK_PACKAGES = setOf(
             "com.zhiliaoapp.musically",
@@ -92,7 +107,8 @@ class IslandAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString()?.lowercase().orEmpty()
+        val rawPkg = event.packageName?.toString().orEmpty()
+        val pkg = rawPkg.lowercase()
         val cls = event.className?.toString()?.lowercase().orEmpty()
         if (pkg.isBlank() || pkg == "android" || pkg.contains("systemui")) return
 
@@ -103,14 +119,12 @@ class IslandAccessibilityService : AccessibilityService() {
         val previousAi = resolveAiProvider(previousPkg)
         val currentAi = resolveAiProvider(pkg)
 
-        // 0. Si salimos de una app de llamada (ej. WhatsApp VoipActivity) y ya no hay audio de llamada, limpiar al instante
+        // 0. Limpiar llamada fantasma si salimos de VoIP y ya no hay audio de llamada
         if (state.activeType == IslandActivityType.CALL && pkg !in CALL_PACKAGES) {
             if (!isAudioInCall()) {
                 IslandNotificationListener.clearCallFromA11y()
             }
         }
-
-        // Si seguimos dentro de WhatsApp pero volvimos al Home/Chat (ya NO es VoipActivity) y no hay audio de llamada -> colgada!
         val isVoipScreen = pkg in CALL_PACKAGES && (
             cls.contains("voip") ||
                 cls.contains("callactivity") ||
@@ -124,7 +138,7 @@ class IslandAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 1. Detección instantánea de llamada saliente/entrante real en pantalla VoIP
+        // 1. Llamada VoIP real (entrante/saliente)
         if (isVoipScreen && state.settings.allowCalls) {
             val label = when {
                 pkg.contains("whatsapp") -> "WhatsApp"
@@ -134,7 +148,7 @@ class IslandAccessibilityService : AccessibilityService() {
             }
             if (state.activeType != IslandActivityType.CALL) {
                 IslandNotificationListener.showCallFromA11y(
-                    pkg = event.packageName.toString(),
+                    pkg = rawPkg,
                     appLabel = label,
                     title = "Llamada $label",
                     subtitle = if (cls.contains("incoming") || cls.contains("ring")) "Entrante..." else "En llamada"
@@ -143,26 +157,52 @@ class IslandAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 2. Detección instantánea de IA abierta (ChatGPT, Claude, Gemini, Perplexity, Copilot, Grok, DeepSeek)
+        // 2. App de IA abierta (muestra cuál estás usando)
         if (currentAi != null && state.settings.allowAI) {
             if (state.activeType != IslandActivityType.CALL) {
-                IslandNotificationListener.showAIPresence(event.packageName.toString(), currentAi)
+                IslandNotificationListener.showAIPresence(rawPkg, currentAi)
             }
             return
         } else if (previousAi != null && currentAi == null) {
             IslandNotificationListener.clearAIIfActive()
         }
 
-        // 3. Detección instantánea de TikTok al abrir la app
+        // 3. TikTok animado
         if (pkg in TIKTOK_PACKAGES && state.settings.allowTikTok) {
             if (state.activeType != IslandActivityType.CALL) {
-                IslandNotificationListener.showTikTokPresence(event.packageName.toString())
+                IslandNotificationListener.showTikTokPresence(rawPkg)
             }
             return
         } else if (previousPkg in TIKTOK_PACKAGES && pkg !in TIKTOK_PACKAGES) {
             IslandNotificationListener.clearTikTokIfActive()
         }
+
+        // 4. Micro-animación al abrir cualquier app (estilo Nothing OS)
+        if (state.settings.showAppLaunchAnim &&
+            pkg != previousPkg &&
+            pkg !in IGNORED_LAUNCHER_PACKAGES &&
+            !pkg.contains("launcher") &&
+            !pkg.contains("inputmethod") &&
+            state.activeType != IslandActivityType.CALL &&
+            state.activeType != IslandActivityType.NAVIGATION &&
+            state.activeType != IslandActivityType.POMODORO
+        ) {
+            val appName = resolveLabel(rawPkg)
+            if (appName.isNotBlank()) {
+                IslandNotificationListener.showAppLaunchAnimation(rawPkg, appName)
+            }
+        }
     }
+
+    private fun resolveLabel(pkg: String): String =
+        labelCache.getOrPut(pkg) {
+            try {
+                val info = packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+                packageManager.getApplicationLabel(info).toString()
+            } catch (_: Exception) {
+                pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+            }
+        }
 
     private fun isAudioInCall(): Boolean = try {
         val am = getSystemService(AudioManager::class.java)

@@ -28,6 +28,11 @@ enum class IslandActivityType {
     PAYMENT,
     CONNECTIVITY,
     SYSTEM_ALERT,
+    APP_LAUNCH,
+    POMODORO,
+    TELEMETRY,
+    PASSWORD_GEN,
+    CONTEXTUAL_ACTION,
     APP_NOTIFICATION
 }
 
@@ -88,11 +93,15 @@ data class IslandSettings(
     val enableDefaultNotifBar: Boolean = true,
     val defaultBarShowBattery: Boolean = false,
     val defaultBarShowBluetooth: Boolean = false,
-    // Funciones avanzadas exclusivas de Android
+    // Funciones avanzadas exclusivas de Android & Nothing OS
     val enableQuickReply: Boolean = true,
     val enablePopupWindow: Boolean = true,
     val enableClipboardShelf: Boolean = true,
     val enableGamingHud: Boolean = true,
+    val showAppLaunchAnim: Boolean = true,
+    val monochromeFocus: Boolean = false,
+    val enableContextualChips: Boolean = true,
+    val enableAirWaveGesture: Boolean = false,
     val doubleTapAction: String = "torch", // "torch", "dnd", "wallet", "expand"
     val swipeLeftAction: String = "hide",  // "hide", "dnd", "silent"
     // Categorías de apps
@@ -172,9 +181,16 @@ data class IslandState(
     // Gaming HUD (FPS / Temp / RAM reales)
     val currentFps: Int = 0,
     val ramUsedPct: Int = 0,
-    // Portapapeles y Bandeja temporal (Shelf)
+    // Portapapeles, Stash y productividad Nothing OS
     val clipboardHistory: List<String> = emptyList(),
     val shelfItems: List<String> = emptyList(),
+    val contextualActionType: String = "", // "maps", "track", "otp", "url"
+    val contextualPayload: String = "",
+    val pomodoroTotalSec: Int = 1500,
+    val pomodoroRemainingSec: Int = 1500,
+    val pomodoroRunning: Boolean = false,
+    val generatedPassword: String = "",
+    val networkTypeLabel: String = "Wi-Fi",
     // Privacidad (verde cámara / naranja micrófono / azul GPS)
     val privacyCamActive: Boolean = false,
     val privacyMicActive: Boolean = false,

@@ -219,7 +219,7 @@ fun NothingIslandControlScreen() {
                         letterSpacing = (-0.5).sp
                     )
                     Text(
-                        text = "v1.3.0 · OFFLINE · NOTHING OS",
+                        text = "v1.4.0 · OFFLINE · NOTHING OS",
                         color = NothingColors.MutedGray,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -373,7 +373,7 @@ fun NothingIslandControlScreen() {
                             }
                         },
                         onCopyAdb = {
-                            val adbCmd = "adb shell settings put secure icon_blacklist wifi,mobile,volte,alarm_clock,bluetooth,volume"
+                            val adbCmd = "adb shell settings put secure icon_blacklist wifi,mobile,volte,alarm_clock,bluetooth,volume,clock,battery"
                             clipboard.setText(AnnotatedString(adbCmd))
                             copiedAdb = true
                         }
@@ -713,6 +713,32 @@ private fun HomeTab(
                 }
             }
         }
+        val homeCtx = LocalContext.current
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("Abrir app", Color(0xFF1A1A20), NothingColors.OffWhite, Modifier.weight(1f)) {
+                IslandNotificationListener.showAppLaunchAnimation("com.spotify.music", "Spotify")
+            }
+            QuickTestButton("Focus 25m", Color(0xFF281214), NothingColors.NothingRed, Modifier.weight(1f)) {
+                IslandNotificationListener.startPomodoro(25)
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("Telemetría", Color(0xFF0E2233), Color(0xFF38BDF8), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.TELEMETRY,
+                        appLabel = "Telemetría",
+                        title = "Pocket Telemetry",
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
+            QuickTestButton("Clave offline", Color(0xFF1C1C22), Color(0xFFE4E4E7), Modifier.weight(1f)) {
+                IslandNotificationListener.generateAndCopyPassword(homeCtx)
+            }
+        }
     }
 }
 
@@ -855,7 +881,7 @@ private fun DefaultBarTab(
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
         ) {
-            Text("Ocultar iconos duplicados en Pantalla")
+            Text("Paso 1: Ocultar iconos en Pantalla (Nothing OS)", fontSize = 11.sp)
         }
         OutlinedButton(
             onClick = onCopyAdb,
@@ -864,8 +890,24 @@ private fun DefaultBarTab(
         ) {
             Icon(Icons.Default.ContentCopy, null, tint = NothingColors.OffWhite, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text(if (copiedAdb) "Comando ADB copiado" else "Ocultar barra original por ADB (sin root)", color = NothingColors.OffWhite, fontSize = 11.sp)
+            Text(if (copiedAdb) "Comando ADB copiado" else "Paso 2: Copiar comando ADB (sin root)", color = NothingColors.OffWhite, fontSize = 11.sp)
         }
+        val restoreClipboard = LocalClipboardManager.current
+        OutlinedButton(
+            onClick = {
+                restoreClipboard.setText(AnnotatedString("adb shell settings delete secure icon_blacklist"))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("Copiar comando para restaurar barra original", color = NothingColors.MutedGray, fontSize = 11.sp)
+        }
+        Text(
+            text = "Tip: conecta tu Phone (3) por USB con Depuración USB y ejecuta el Paso 2 en tu PC para ocultar reloj, Wi-Fi, señal y batería detrás de la isla.",
+            color = NothingColors.MutedGray,
+            fontSize = 10.sp,
+            lineHeight = 14.sp
+        )
     }
 
     SectionCard(title = "Portapapeles reciente (últimos 5)") {
@@ -956,15 +998,19 @@ private fun SettingsTab(
 
     SectionCard(title = "Estética, LED y Android Pro") {
         SettingToggle("Borde LED de notificación (color por app)", settings.enableEdgeLed) { onUpdate { s -> s.copy(enableEdgeLed = it) } }
+        SettingToggle("Modo Monochrome Focus (sin distracciones)", settings.monochromeFocus) { onUpdate { s -> s.copy(monochromeFocus = it) } }
+        SettingToggle("Animación al abrir cada app", settings.showAppLaunchAnim) { onUpdate { s -> s.copy(showAppLaunchAnim = it) } }
+        SettingToggle("Chips contextuales (Maps / OTP / guías / enlaces)", settings.enableContextualChips) { onUpdate { s -> s.copy(enableContextualChips = it) } }
+        SettingToggle("Air Wave (sensor proximidad: pausa/silencio)", settings.enableAirWaveGesture) { onUpdate { s -> s.copy(enableAirWaveGesture = it) } }
         SettingToggle("Temas dinámicos Material You", settings.enableMaterialYou) { onUpdate { s -> s.copy(enableMaterialYou = it) } }
-        SettingToggle("Animación elástica suave", settings.bouncyAnimation) { onUpdate { s -> s.copy(bouncyAnimation = it) } }
+        SettingToggle("Animación mecánica Nothing OS", settings.bouncyAnimation) { onUpdate { s -> s.copy(bouncyAnimation = it) } }
         SettingToggle("Mostrar portadas (Spotify / YouTube / FLAC)", settings.showCoverArt) { onUpdate { s -> s.copy(showCoverArt = it) } }
         SettingToggle("Respuesta rápida escrita en chats", settings.enableQuickReply) { onUpdate { s -> s.copy(enableQuickReply = it) } }
         SettingToggle("Abrir apps en ventana flotante (Pop-up)", settings.enablePopupWindow) { onUpdate { s -> s.copy(enablePopupWindow = it) } }
-        SettingToggle("Bandeja y portapapeles (últimos 5)", settings.enableClipboardShelf) { onUpdate { s -> s.copy(enableClipboardShelf = it) } }
+        SettingToggle("Bandeja Stash y portapapeles", settings.enableClipboardShelf) { onUpdate { s -> s.copy(enableClipboardShelf = it) } }
         SettingToggle("Monitor Gaming (FPS / Temp / RAM)", settings.enableGamingHud) { onUpdate { s -> s.copy(enableGamingHud = it) } }
         SettingToggle("Multitarea dividida (2 actividades)", settings.allowSplitIsland) { onUpdate { s -> s.copy(allowSplitIsland = it) } }
-        SettingToggle("Puntos de privacidad (cámara / mic)", settings.allowPrivacyDots) { onUpdate { s -> s.copy(allowPrivacyDots = it) } }
+        SettingToggle("Puntos de privacidad (alerta roja cámara/mic)", settings.allowPrivacyDots) { onUpdate { s -> s.copy(allowPrivacyDots = it) } }
     }
 
     SectionCard(title = "Gestos personalizados") {

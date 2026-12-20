@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -74,6 +75,7 @@ class IslandNotificationListener : NotificationListenerService() {
 
         private var prefsInitialized = false
         private var autoHideJob: Job? = null
+        private var pomodoroJob: Job? = null
 
         private var activeMediaController: MediaController? = null
         private var activeMediaSnapshot: MediaSnapshot? = null
@@ -105,6 +107,12 @@ class IslandNotificationListener : NotificationListenerService() {
         private val BT_LEFT_REGEX = Regex("""(?:L|Izq\.?|Left)\s*:?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
         private val BT_RIGHT_REGEX = Regex("""(?:R|Der\.?|Right)\s*:?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
         private val BT_CASE_REGEX = Regex("""(?:Case|Estuche|Caja)\s*:?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
+        private val TRACKING_REGEX = Regex("""\b(?:1Z[0-9A-Z]{16}|[A-Z]{2}\d{9}[A-Z]{2}|\d{12,20})\b""")
+        private val OTP_REGEX = Regex("""(?:c[oó]digo|code|otp|clave|pin|token|verificaci[oó]n)\D{0,14}(\d{4,8})\b""", RegexOption.IGNORE_CASE)
+        private val URL_REGEX = Regex("""https?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
+        private val ADDRESS_REGEX = Regex("""\b(?:av\.?|avenida|calle|blvd\.?|boulevard|col\.?|colonia)\s+[A-Za-zÁÉÍÓÚáéíóúñÑ0-9 ,.#-]{6,48}""", RegexOption.IGNORE_CASE)
+        private val PASSWORD_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*-_"
+        private val secureRandom = SecureRandom()
 
         private val BLOCKED_PACKAGES = setOf(
             "android",
@@ -376,6 +384,248 @@ class IslandNotificationListener : NotificationListenerService() {
                 _islandState.update { it.copy(callStartRealtimeMs = 0L, callMuted = false) }
                 restoreMediaOrIdle()
             }
+        }
+
+        fun showAppLaunchAnimation(pkg: String, appLabel: String) {
+            val current = _islandState.value
+            if (!current.settings.showAppLaunchAnim) return
+            if (current.activeType == IslandActivityType.CALL ||
+                current.activeType == IslandActivityType.NAVIGATION ||
+                current.activeType == IslandActivityType.TIMER ||
+                current.activeType == IslandActivityType.RECORDER ||
+                current.activeType == IslandActivityType.POMODORO ||
+                isTransientType(current.activeType) ||
+                current.isExpanded
+            ) {
+                return
+            }
+            val sec = if (current.settings.allowSplitIsland && isMediaType(current.activeType)) {
+                toSecondary(current)
+            } else {
+                current.secondary
+            }
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.APP_LAUNCH,
+                    packageName = pkg,
+                    appLabel = appLabel,
+                    title = "Abriendo $appLabel",
+                    subtitle = "",
+                    secondary = sec,
+                    isSwipedHidden = false,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+            scheduleAutoHide(1800L)
+        }
+
+        fun startPomodoro(minutes: Int = 25) {
+            val total = (minutes.coerceIn(1, 120)) * 60
+            pomodoroJob?.cancel()
+            val current = _islandState.value
+            val sec = if (current.settings.allowSplitIsland && isLiveBackgroundType(current.activeType) && current.activeType != IslandActivityType.POMODORO) {
+                toSecondary(current)
+            } else current.secondary
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.POMODORO,
+                    appLabel = "Focus",
+                    title = "Focus ${minutes}m",
+                    subtitle = "Modo concentración Nothing OS",
+                    pomodoroTotalSec = total,
+                    pomodoroRemainingSec = total,
+                    pomodoroRunning = true,
+                    isExpanded = false,
+                    isSwipedHidden = false,
+                    secondary = sec,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+            launchPomodoroTicker()
+        }
+
+        fun togglePomodoro() {
+            val current = _islandState.value
+            if (current.pomodoroRemainingSec <= 0) {
+                startPomodoro(25)
+                return
+            }
+            val nextRunning = !current.pomodoroRunning
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.POMODORO,
+                    pomodoroRunning = nextRunning,
+                    isSwipedHidden = false
+                )
+            }
+            if (nextRunning) {
+                launchPomodoroTicker()
+            } else {
+                pomodoroJob?.cancel()
+            }
+        }
+
+        fun stopPomodoro() {
+            pomodoroJob?.cancel()
+            pomodoroJob = null
+            _islandState.update {
+                it.copy(
+                    pomodoroRunning = false,
+                    pomodoroRemainingSec = it.pomodoroTotalSec
+                )
+            }
+            if (_islandState.value.activeType == IslandActivityType.POMODORO) {
+                restoreMediaOrIdle()
+            }
+        }
+
+        private fun launchPomodoroTicker() {
+            pomodoroJob?.cancel()
+            pomodoroJob = listenerScope.launch {
+                while (true) {
+                    delay(1000L)
+                    val cur = _islandState.value
+                    if (!cur.pomodoroRunning) break
+                    val next = (cur.pomodoroRemainingSec - 1).coerceAtLeast(0)
+                    if (next == 0) {
+                        _islandState.update {
+                            it.copy(
+                                activeType = IslandActivityType.SYSTEM_ALERT,
+                                appLabel = "Focus",
+                                title = "Sesión Focus completada",
+                                subtitle = "Tómate un descanso breve",
+                                systemBadge = "LISTO",
+                                pomodoroRemainingSec = it.pomodoroTotalSec,
+                                pomodoroRunning = false,
+                                isSwipedHidden = false,
+                                eventSeq = it.eventSeq + 1L
+                            )
+                        }
+                        scheduleAutoHide(5000L)
+                        break
+                    } else {
+                        _islandState.update { it.copy(pomodoroRemainingSec = next) }
+                    }
+                }
+            }
+        }
+
+        fun generateAndCopyPassword(context: Context): String {
+            val pwd = buildString(16) {
+                repeat(16) {
+                    append(PASSWORD_CHARS[secureRandom.nextInt(PASSWORD_CHARS.length)])
+                }
+            }
+            copyTextToClipboard(context, pwd)
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.PASSWORD_GEN,
+                    appLabel = "Clave offline",
+                    title = "Clave generada y copiada",
+                    subtitle = pwd,
+                    generatedPassword = pwd,
+                    isExpanded = true,
+                    isSwipedHidden = false,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+            return pwd
+        }
+
+        fun launchPreferredAI(context: Context): Boolean {
+            val candidates = listOf(
+                "com.google.android.apps.bard",
+                "com.openai.chatgpt",
+                "com.anthropic.claude",
+                "ai.perplexity.app.android",
+                "com.microsoft.copilot",
+                "com.deepseek.chat",
+                "ai.x.grok"
+            )
+            for (pkg in candidates) {
+                val launch = context.packageManager.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        context.startActivity(launch)
+                        return true
+                    } catch (_: Exception) {
+                        // Probar siguiente IA instalada
+                    }
+                }
+            }
+            pushSystemAlert(
+                title = "Sin app de IA instalada",
+                subtitle = "Instala Gemini, ChatGPT o Claude",
+                badge = "IA",
+                durationMs = 2600L
+            )
+            return false
+        }
+
+        fun clearStash() {
+            _islandState.update { it.copy(shelfItems = emptyList()) }
+        }
+
+        fun executeContextualAction(context: Context): Boolean {
+            val state = _islandState.value
+            val type = state.contextualActionType
+            val payload = state.contextualPayload.trim()
+            if (type.isBlank() || payload.isBlank()) return false
+            return when (type) {
+                "maps" -> {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(payload)}")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    try {
+                        context.startActivity(intent)
+                        true
+                    } catch (_: Exception) {
+                        copyTextToClipboard(context, payload)
+                        true
+                    }
+                }
+                "url" -> {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(payload)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    try {
+                        context.startActivity(intent)
+                        true
+                    } catch (_: Exception) {
+                        copyTextToClipboard(context, payload)
+                        true
+                    }
+                }
+                else -> {
+                    copyTextToClipboard(context, payload)
+                    pushSystemAlert(
+                        title = if (type == "otp") "Código copiado" else "Guía copiada",
+                        subtitle = payload,
+                        badge = if (type == "otp") "OTP" else "ENVÍO",
+                        durationMs = 2200L
+                    )
+                    true
+                }
+            }
+        }
+
+        private fun detectContextualData(text: String): Pair<String, String> {
+            val clean = text.trim()
+            if (clean.isBlank()) return "" to ""
+            OTP_REGEX.find(clean)?.groupValues?.getOrNull(1)?.let { code ->
+                return "otp" to code
+            }
+            URL_REGEX.find(clean)?.value?.let { url ->
+                return "url" to url.trimEnd('.', ',', ')', ';')
+            }
+            TRACKING_REGEX.find(clean)?.value?.let { track ->
+                return "track" to track
+            }
+            ADDRESS_REGEX.find(clean)?.value?.let { addr ->
+                return "maps" to addr.trim()
+            }
+            return "" to ""
         }
 
         fun swapSecondaryActivity() {
@@ -856,6 +1106,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 type == IslandActivityType.NAVIGATION ||
                 type == IslandActivityType.DELIVERY ||
                 type == IslandActivityType.TIMER ||
+                type == IslandActivityType.POMODORO ||
                 type == IslandActivityType.RECORDER ||
                 type == IslandActivityType.HOTSPOT ||
                 type == IslandActivityType.CALL ||
@@ -872,6 +1123,9 @@ class IslandNotificationListener : NotificationListenerService() {
                 type == IslandActivityType.PAYMENT ||
                 type == IslandActivityType.CONNECTIVITY ||
                 type == IslandActivityType.SYSTEM_ALERT ||
+                type == IslandActivityType.APP_LAUNCH ||
+                type == IslandActivityType.CONTEXTUAL_ACTION ||
+                type == IslandActivityType.PASSWORD_GEN ||
                 type == IslandActivityType.APP_NOTIFICATION
 
         private fun toSecondary(state: IslandState): SecondaryActivity = SecondaryActivity(
@@ -893,7 +1147,12 @@ class IslandNotificationListener : NotificationListenerService() {
                 IslandActivityType.IDLE,
                 IslandActivityType.CLIPBOARD,
                 IslandActivityType.QR_WALLET,
-                IslandActivityType.GAMING -> true
+                IslandActivityType.GAMING,
+                IslandActivityType.APP_LAUNCH,
+                IslandActivityType.POMODORO,
+                IslandActivityType.TELEMETRY,
+                IslandActivityType.PASSWORD_GEN,
+                IslandActivityType.CONTEXTUAL_ACTION -> true
                 IslandActivityType.SPOTIFY -> settings.allowSpotify
                 IslandActivityType.YOUTUBE -> settings.allowYouTube
                 IslandActivityType.TIKTOK -> settings.allowTikTok
@@ -1710,6 +1969,12 @@ class IslandNotificationListener : NotificationListenerService() {
             activeCallKey = sbn.key.orEmpty()
         }
 
+        val contextualPair = if (settings.enableContextualChips && !isCall && !isMediaType(activityType)) {
+            detectContextualData("$rawTitle $rawText $rawSub")
+        } else {
+            "" to ""
+        }
+
         val resolvedTitle = rawTitle.ifBlank { appName }
         _islandState.update { state ->
             state.copy(
@@ -1741,6 +2006,8 @@ class IslandNotificationListener : NotificationListenerService() {
                 btBatteryRight = if (btRight >= 0) btRight else state.btBatteryRight,
                 btBatteryCase = if (btCase >= 0) btCase else state.btBatteryCase,
                 hotspotActive = isHotspot || state.hotspotActive,
+                contextualActionType = contextualPair.first,
+                contextualPayload = contextualPair.second,
                 secondary = nextSecondary,
                 contentIntent = notification.contentIntent,
                 isSwipedHidden = false,
