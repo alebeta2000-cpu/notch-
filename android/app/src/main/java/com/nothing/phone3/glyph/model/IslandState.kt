@@ -11,6 +11,7 @@ enum class IslandActivityType {
     INSTAGRAM,
     SPOTIFY,
     YOUTUBE,
+    TIKTOK,
     CALL,
     MUSIC,
     TIMER,
@@ -95,6 +96,7 @@ data class IslandSettings(
     // Categorías de apps
     val allowSpotify: Boolean = true,
     val allowYouTube: Boolean = true,
+    val allowTikTok: Boolean = true,
     val allowWhatsApp: Boolean = true,
     val allowTelegram: Boolean = true,
     val allowMessenger: Boolean = true,

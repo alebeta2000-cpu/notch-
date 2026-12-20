@@ -1,7 +1,9 @@
 package com.nothing.phone3.glyph
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
@@ -14,7 +16,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -39,8 +43,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
@@ -81,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -89,6 +96,7 @@ import com.nothing.phone3.glyph.model.IslandSettings
 import com.nothing.phone3.glyph.model.IslandState
 import com.nothing.phone3.glyph.model.NavTurnDirection
 import com.nothing.phone3.glyph.model.SecondaryActivity
+import com.nothing.phone3.glyph.service.IslandAccessibilityService
 import com.nothing.phone3.glyph.service.IslandNotificationListener
 import com.nothing.phone3.glyph.service.NothingIslandOverlayService
 import com.nothing.phone3.glyph.ui.theme.NothingColors
@@ -122,6 +130,19 @@ fun NothingIslandControlScreen() {
     var notifListenerEnabled by remember {
         mutableStateOf(IslandNotificationListener.isNotificationListenerEnabled(context))
     }
+    var a11yEnabled by remember {
+        mutableStateOf(IslandAccessibilityService.isEnabled(context))
+    }
+    var phoneStateGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val phonePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        phoneStateGranted = granted
+    }
     var batteryUnrestricted by remember {
         mutableStateOf(
             try {
@@ -148,6 +169,11 @@ fun NothingIslandControlScreen() {
             if (event == Lifecycle.Event.ON_RESUME) {
                 canDrawOverlay = Settings.canDrawOverlays(context)
                 notifListenerEnabled = IslandNotificationListener.isNotificationListenerEnabled(context)
+                a11yEnabled = IslandAccessibilityService.isEnabled(context)
+                phoneStateGranted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.READ_PHONE_STATE
+                ) == PackageManager.PERMISSION_GRANTED
                 serviceRunning = NothingIslandOverlayService.isRunning
                 batteryUnrestricted = try {
                     context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
@@ -193,7 +219,7 @@ fun NothingIslandControlScreen() {
                         letterSpacing = (-0.5).sp
                     )
                     Text(
-                        text = "v1.1.0 · OFFLINE · ANDROID PRO",
+                        text = "v1.2.0 · OFFLINE · NOTHING OS",
                         color = NothingColors.MutedGray,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -254,6 +280,8 @@ fun NothingIslandControlScreen() {
                     0 -> HomeTab(
                         canDrawOverlay = canDrawOverlay,
                         notifListenerEnabled = notifListenerEnabled,
+                        a11yEnabled = a11yEnabled,
+                        phoneStateGranted = phoneStateGranted,
                         serviceRunning = serviceRunning,
                         settings = settings,
                         onToggleService = {
@@ -277,6 +305,16 @@ fun NothingIslandControlScreen() {
                         onOpenNotificationSettings = {
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         },
+                        onOpenAccessibilitySettings = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            } catch (_: Exception) {
+                                context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                            }
+                        },
+                        onRequestPhonePermission = {
+                            phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                        },
                         onGoToBarTab = { selectedTab = 1 }
                     )
 
@@ -285,6 +323,8 @@ fun NothingIslandControlScreen() {
                         settings = settings,
                         canDrawOverlay = canDrawOverlay,
                         notifListenerEnabled = notifListenerEnabled,
+                        a11yEnabled = a11yEnabled,
+                        phoneStateGranted = phoneStateGranted,
                         batteryUnrestricted = batteryUnrestricted,
                         dndAccessGranted = dndAccessGranted,
                         copiedAdb = copiedAdb,
@@ -296,6 +336,16 @@ fun NothingIslandControlScreen() {
                         },
                         onOpenNotificationSettings = {
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        },
+                        onOpenAccessibilitySettings = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            } catch (_: Exception) {
+                                context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                            }
+                        },
+                        onRequestPhonePermission = {
+                            phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
                         },
                         onOpenBatterySettings = {
                             try {
@@ -406,11 +456,15 @@ private fun SegmentedTabs(tabs: List<String>, selectedIndex: Int, onSelect: (Int
 private fun HomeTab(
     canDrawOverlay: Boolean,
     notifListenerEnabled: Boolean,
+    a11yEnabled: Boolean,
+    phoneStateGranted: Boolean,
     serviceRunning: Boolean,
     settings: IslandSettings,
     onToggleService: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onRequestPhonePermission: () -> Unit,
     onGoToBarTab: () -> Unit
 ) {
     SectionCard(title = "Isla dinámica") {
@@ -418,7 +472,8 @@ private fun HomeTab(
             text = when {
                 !canDrawOverlay -> "Concede el permiso de superposición para mostrar la isla sobre tus apps."
                 !notifListenerEnabled -> "Activa el acceso a notificaciones para convertirla en tu barra principal."
-                serviceRunning -> "Activa en segundo plano · IA estilo Siri, clima, GPS, gaming HUD y barra con hora/Wi-Fi/batería."
+                !a11yEnabled -> "Activa Accesibilidad para tocar la isla sobre la barra, ver TikTok y detectar llamadas de WhatsApp."
+                serviceRunning -> "Activa · Spotify/YouTube sincronizados, llamadas WA, TikTok animado y expansión estilo iPhone."
                 else -> "Todo listo. Presiona iniciar para activar Nothing Notch en tu teléfono."
             },
             color = NothingColors.MutedGray,
@@ -455,10 +510,14 @@ private fun HomeTab(
         }
     }
 
-    SectionCard(title = "Permisos principales") {
-        PermissionRow(Icons.Default.Layers, "Superposición sobre apps", if (canDrawOverlay) "Activo" else "Pendiente", canDrawOverlay, onOpenOverlaySettings)
+    SectionCard(title = "Permisos esenciales") {
+        PermissionRow(Icons.Default.AccessibilityNew, "Accesibilidad (toque + TikTok + llamadas WA)", if (a11yEnabled) "Activo · Toques encima de barra" else "Recomendado · Activar en Ajustes", a11yEnabled, onOpenAccessibilitySettings)
         HorizontalDivider(color = NothingColors.BorderHairline)
         PermissionRow(Icons.Default.Notifications, "Recibir notificaciones", if (notifListenerEnabled) "Predeterminado activo" else "Pendiente", notifListenerEnabled, onOpenNotificationSettings)
+        HorizontalDivider(color = NothingColors.BorderHairline)
+        PermissionRow(Icons.Default.Call, "Permiso de llamadas", if (phoneStateGranted) "Activo" else "Activar para llamadas entrantes/salientes", phoneStateGranted, onRequestPhonePermission)
+        HorizontalDivider(color = NothingColors.BorderHairline)
+        PermissionRow(Icons.Default.Layers, "Superposición sobre apps", if (canDrawOverlay) "Activo" else "Pendiente", canDrawOverlay, onOpenOverlaySettings)
     }
 
     SectionCard(title = "Probar funciones nuevas") {
@@ -619,6 +678,37 @@ private fun HomeTab(
                 }
             }
         }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("TikTok animado", Color(0xFF1A1020), Color(0xFFFE2C55), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.TIKTOK,
+                        packageName = "com.zhiliaoapp.musically",
+                        appLabel = "TikTok",
+                        title = "Para ti",
+                        subtitle = "Viendo videos en TikTok",
+                        isSwipedHidden = false,
+                        isExpanded = false,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
+            QuickTestButton("Llamada WA", Color(0xFF0E2B1B), Color(0xFF16A34A), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.CALL,
+                        packageName = "com.whatsapp",
+                        appLabel = "WhatsApp",
+                        title = "Llamada WhatsApp",
+                        subtitle = "Marcando...",
+                        callStartRealtimeMs = SystemClock.elapsedRealtime(),
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -628,12 +718,16 @@ private fun DefaultBarTab(
     settings: IslandSettings,
     canDrawOverlay: Boolean,
     notifListenerEnabled: Boolean,
+    a11yEnabled: Boolean,
+    phoneStateGranted: Boolean,
     batteryUnrestricted: Boolean,
     dndAccessGranted: Boolean,
     copiedAdb: Boolean,
     onUpdate: ((IslandSettings) -> IslandSettings) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onRequestPhonePermission: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenDndSettings: () -> Unit,
     onOpenDisplaySettings: () -> Unit,
@@ -689,13 +783,17 @@ private fun DefaultBarTab(
     }
 
     SectionCard(title = "Convertir en receptor predeterminado") {
-        PermissionRow(Icons.Default.Notifications, "1. Recibir todas las notificaciones", if (notifListenerEnabled) "Activo" else "Activar en Ajustes", notifListenerEnabled, onOpenNotificationSettings)
+        PermissionRow(Icons.Default.AccessibilityNew, "1. Accesibilidad (toque sobre barra + TikTok + WA)", if (a11yEnabled) "Activo" else "Activar en Ajustes", a11yEnabled, onOpenAccessibilitySettings)
         HorizontalDivider(color = NothingColors.BorderHairline)
-        PermissionRow(Icons.Default.Layers, "2. Mostrar siempre encima", if (canDrawOverlay) "Activo" else "Activar en Ajustes", canDrawOverlay, onOpenOverlaySettings)
+        PermissionRow(Icons.Default.Notifications, "2. Recibir todas las notificaciones", if (notifListenerEnabled) "Activo" else "Activar en Ajustes", notifListenerEnabled, onOpenNotificationSettings)
         HorizontalDivider(color = NothingColors.BorderHairline)
-        PermissionRow(Icons.Default.BatteryChargingFull, "3. Sin restricción de batería", if (batteryUnrestricted) "Activo" else "Recomendado", batteryUnrestricted, onOpenBatterySettings)
+        PermissionRow(Icons.Default.Call, "3. Permiso de llamadas", if (phoneStateGranted) "Activo" else "Activar", phoneStateGranted, onRequestPhonePermission)
         HorizontalDivider(color = NothingColors.BorderHairline)
-        PermissionRow(Icons.Default.DoNotDisturbOn, "4. Control No Molestar (gestos)", if (dndAccessGranted) "Activo" else "Opcional", dndAccessGranted, onOpenDndSettings)
+        PermissionRow(Icons.Default.Layers, "4. Mostrar siempre encima", if (canDrawOverlay) "Activo" else "Activar en Ajustes", canDrawOverlay, onOpenOverlaySettings)
+        HorizontalDivider(color = NothingColors.BorderHairline)
+        PermissionRow(Icons.Default.BatteryChargingFull, "5. Sin restricción de batería", if (batteryUnrestricted) "Activo" else "Recomendado", batteryUnrestricted, onOpenBatterySettings)
+        HorizontalDivider(color = NothingColors.BorderHairline)
+        PermissionRow(Icons.Default.DoNotDisturbOn, "6. Control No Molestar (gestos)", if (dndAccessGranted) "Activo" else "Opcional", dndAccessGranted, onOpenDndSettings)
 
         Spacer(modifier = Modifier.height(2.dp))
         Button(
@@ -885,6 +983,7 @@ private fun AppsTab(settings: IslandSettings, onUpdate: ((IslandSettings) -> Isl
     SectionCard(title = "Multimedia y movilidad") {
         SettingToggle("Spotify y reproductores FLAC/podcasts", settings.allowSpotify) { onUpdate { s -> s.copy(allowSpotify = it) } }
         SettingToggle("YouTube y YouTube Music", settings.allowYouTube) { onUpdate { s -> s.copy(allowYouTube = it) } }
+        SettingToggle("TikTok (animación al abrir)", settings.allowTikTok) { onUpdate { s -> s.copy(allowTikTok = it) } }
         SettingToggle("Google Maps y Waze", settings.allowNavigation) { onUpdate { s -> s.copy(allowNavigation = it) } }
         SettingToggle("Uber, DiDi, Rappi y Mercado Libre", settings.allowDelivery) { onUpdate { s -> s.copy(allowDelivery = it) } }
         SettingToggle("Marcadores deportivos", settings.allowSports) { onUpdate { s -> s.copy(allowSports = it) } }

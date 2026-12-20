@@ -36,6 +36,7 @@ class IslandPrefs(context: Context) {
         swipeLeftAction = prefs.getString("swipeLeftAction", "hide") ?: "hide",
         allowSpotify = prefs.getBoolean("allowSpotify", true),
         allowYouTube = prefs.getBoolean("allowYouTube", true),
+        allowTikTok = prefs.getBoolean("allowTikTok", true),
         allowWhatsApp = prefs.getBoolean("allowWhatsApp", true),
         allowTelegram = prefs.getBoolean("allowTelegram", true),
         allowMessenger = prefs.getBoolean("allowMessenger", true),
@@ -79,6 +80,7 @@ class IslandPrefs(context: Context) {
             .putString("swipeLeftAction", settings.swipeLeftAction)
             .putBoolean("allowSpotify", settings.allowSpotify)
             .putBoolean("allowYouTube", settings.allowYouTube)
+            .putBoolean("allowTikTok", settings.allowTikTok)
             .putBoolean("allowWhatsApp", settings.allowWhatsApp)
             .putBoolean("allowTelegram", settings.allowTelegram)
             .putBoolean("allowMessenger", settings.allowMessenger)

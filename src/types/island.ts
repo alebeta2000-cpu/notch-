@@ -18,6 +18,7 @@ export type IslandActivity =
   | 'gaming'
   | 'telegram'
   | 'clipboard'
+  | 'tiktok'
   | 'other_app';
 
 export type NavDirection = 'straight' | 'right' | 'left' | 'uturn' | 'arrive';

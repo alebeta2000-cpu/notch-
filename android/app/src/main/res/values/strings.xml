@@ -2,4 +2,5 @@
     <string name="app_name">Nothing Notch</string>
     <string name="glyph_service_desc">Notch dinámico estilo iPhone minimalista para Nothing Phone (3)</string>
     <string name="notification_listener_label">Nothing Notch · Notificaciones en vivo</string>
+    <string name="accessibility_service_desc">Permite tocar la isla dinámica sobre la barra de estado y mostrar animaciones al abrir TikTok o llamadas de WhatsApp. No lee el contenido de tu pantalla ni usa Internet.</string>
 </resources>

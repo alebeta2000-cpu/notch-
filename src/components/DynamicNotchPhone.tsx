@@ -19,6 +19,7 @@ import {
   MapPin,
   MessageCircle,
   Moon,
+  Music2,
   Navigation,
   Pause,
   Phone,
@@ -256,6 +257,14 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         return <Gauge className="w-3.5 h-3.5 text-[#22C55E]" />;
       case 'telegram':
         return <MessageCircle className="w-3.5 h-3.5 text-[#29A9EB]" />;
+      case 'tiktok':
+        return (
+          <span className="relative w-4 h-4 flex items-center justify-center animate-pulse shrink-0">
+            <Music2 className="w-3.5 h-3.5 text-[#25F4EE] absolute -translate-x-[1px] -translate-y-[0.5px]" />
+            <Music2 className="w-3.5 h-3.5 text-[#FE2C55] absolute translate-x-[1px] translate-y-[0.5px]" />
+            <Music2 className="w-3.5 h-3.5 text-white relative" />
+          </span>
+        );
       case 'clipboard':
         return <ClipboardList className="w-3.5 h-3.5 text-[#94A3B8]" />;
       case 'charging':
@@ -346,6 +355,19 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         break;
       case 'telegram':
         inner = <span className="text-[10px] font-medium text-[#29A9EB]">TG</span>;
+        break;
+      case 'tiktok':
+        inner = (
+          <div className="flex items-end gap-[2px] h-3">
+            {['#25F4EE', '#FFFFFF', '#FE2C55'].map((c, idx) => (
+              <span
+                key={idx}
+                className="w-[2px] rounded-full transition-all duration-150"
+                style={{backgroundColor: c, height: `${4 + ((tick + idx * 2) % 4) * 2.2}px`}}
+              />
+            ))}
+          </div>
+        );
         break;
       case 'clipboard':
         inner = <span className="text-[10px] font-medium text-[#94A3B8]">CLIP</span>;
@@ -601,7 +623,25 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#F4F4F5] truncate">Telegram · Canal Android</div>
-                <div className="text-[11px] text-[#9CA3AF] truncate">Nueva actualización v1.1.0 lista</div>
+                <div className="text-[11px] text-[#9CA3AF] truncate">Nueva actualización v1.2.0 lista</div>
+              </div>
+            </div>
+            <button type="button" onClick={onDismissActive} className="p-1 text-[#71717A] hover:text-white"><X className="w-3.5 h-3.5" /></button>
+          </div>
+        );
+
+      case 'tiktok':
+        return (
+          <div className="flex items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-[#15121B] border border-[#FE2C55]/40 flex items-center justify-center shrink-0 relative">
+                <Music2 className="w-4 h-4 text-[#25F4EE] absolute -translate-x-[1px] -translate-y-[0.5px]" />
+                <Music2 className="w-4 h-4 text-[#FE2C55] absolute translate-x-[1px] translate-y-[0.5px]" />
+                <Music2 className="w-4 h-4 text-white relative" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F4F4F5] truncate">TikTok · Para ti</div>
+                <div className="text-[11px] text-[#9CA3AF] truncate">Viendo videos · animación activa</div>
               </div>
             </div>
             <button type="button" onClick={onDismissActive} className="p-1 text-[#71717A] hover:text-white"><X className="w-3.5 h-3.5" /></button>
@@ -825,7 +865,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         return (
           <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
             <span className="inline-flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-[#16A34A]" /> Nothing Notch · Offline seguro</span>
-            <span className="font-mono text-[11px] text-[#D71921]">v1.0.5</span>
+            <span className="font-mono text-[11px] text-[#D71921]">v1.2.0</span>
           </div>
         );
     }
@@ -896,10 +936,10 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                       calibration.verticalOffset + (calibration.touchSafeMode ? 26 : 0)
                     }px)`,
                     transitionTimingFunction: calibration.bouncyAnimation
-                      ? 'cubic-bezier(0.34, 1.56, 0.64, 1)'
+                      ? 'cubic-bezier(0.32, 1.38, 0.48, 1)'
                       : 'cubic-bezier(0.22, 1, 0.36, 1)',
                   }}
-                  className={`h-7 rounded-full bg-[#000000] px-2 flex items-center justify-between transition-all duration-300 shrink-0 cursor-pointer ${
+                  className={`h-7 rounded-full bg-[#000000] px-2 flex items-center justify-between transition-all duration-[360ms] shrink-0 cursor-pointer ${
                     calibration.showBorder ? 'border border-[#2A2A32] hover:border-[#3E3E48]' : 'border border-transparent'
                   }`}
                 >
@@ -957,9 +997,14 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
             {expanded && !swipedHidden && (
               <div
                 onClick={(e) => e.stopPropagation()}
+                style={{
+                  transitionTimingFunction: calibration.bouncyAnimation
+                    ? 'cubic-bezier(0.32, 1.28, 0.48, 1)'
+                    : 'cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
                 className={`absolute left-3 right-3 ${
                   calibration.touchSafeMode ? 'top-[72px]' : 'top-[46px]'
-                } z-30 rounded-[24px] bg-[#000000] border border-[#2E2E36] p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.85)] transition-all duration-200`}
+                } z-30 rounded-[26px] bg-[#000000] border border-[#2E2E36] p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.85)] transition-all duration-300 origin-top`}
               >
                 {renderExpandedBody()}
               </div>

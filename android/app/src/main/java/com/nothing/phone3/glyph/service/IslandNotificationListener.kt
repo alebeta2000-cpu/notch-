@@ -278,6 +278,33 @@ class IslandNotificationListener : NotificationListenerService() {
             _islandState.update { it.copy(isSwipedHidden = false) }
         }
 
+        fun showTikTokPresence(pkg: String) {
+            val current = _islandState.value
+            if (!current.settings.allowTikTok) return
+            if (current.activeType == IslandActivityType.CALL || current.activeType == IslandActivityType.NAVIGATION) return
+            val sec = if (current.settings.allowSplitIsland && isLiveBackgroundType(current.activeType) && current.activeType != IslandActivityType.TIKTOK) {
+                toSecondary(current)
+            } else current.secondary
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.TIKTOK,
+                    packageName = pkg,
+                    appLabel = "TikTok",
+                    title = "TikTok",
+                    subtitle = "Viendo videos ahora",
+                    secondary = sec,
+                    isSwipedHidden = false,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+        }
+
+        fun clearTikTokIfActive() {
+            if (_islandState.value.activeType == IslandActivityType.TIKTOK) {
+                restoreMediaOrIdle()
+            }
+        }
+
         fun swapSecondaryActivity() {
             _islandState.update { state ->
                 val sec = state.secondary ?: return@update state
@@ -749,6 +776,7 @@ class IslandNotificationListener : NotificationListenerService() {
 
         fun isLiveBackgroundType(type: IslandActivityType): Boolean =
             isMediaType(type) ||
+                type == IslandActivityType.TIKTOK ||
                 type == IslandActivityType.NAVIGATION ||
                 type == IslandActivityType.DELIVERY ||
                 type == IslandActivityType.TIMER ||
@@ -792,6 +820,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 IslandActivityType.GAMING -> true
                 IslandActivityType.SPOTIFY -> settings.allowSpotify
                 IslandActivityType.YOUTUBE -> settings.allowYouTube
+                IslandActivityType.TIKTOK -> settings.allowTikTok
                 IslandActivityType.MUSIC -> settings.allowSpotify || settings.allowYouTube
                 IslandActivityType.WHATSAPP -> settings.allowWhatsApp
                 IslandActivityType.TELEGRAM -> settings.allowTelegram
@@ -849,41 +878,105 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     private var sessionManager: MediaSessionManager? = null
-    private var registeredCallbackController: MediaController? = null
+    // Vigilar TODAS las sesiones activas simultáneamente para cambiar al instante entre Spotify y YouTube
+    private val trackedControllers = mutableMapOf<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
 
-    private val mediaCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            val ctrl = activeMediaController ?: return
-            publishFromController(ctrl, fallbackArt = null, contentIntent = null, force = false)
-        }
+    private fun createControllerCallback(controller: MediaController): MediaController.Callback =
+        object : MediaController.Callback() {
+            override fun onMetadataChanged(metadata: MediaMetadata?) {
+                handleControllerEvent(controller)
+            }
 
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            val ctrl = activeMediaController ?: return
-            publishFromController(ctrl, fallbackArt = null, contentIntent = null, force = false)
-        }
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                handleControllerEvent(controller)
+            }
 
-        override fun onSessionDestroyed() {
-            val destroyedPkg = activeMediaController?.packageName
-            detachMediaCallback()
-            if (destroyedPkg != null && activeMediaSnapshot?.packageName == destroyedPkg) {
-                activeMediaSnapshot = null
-                val current = _islandState.value
-                if (current.packageName == destroyedPkg && isMediaType(current.activeType)) {
-                    clearActiveNotification()
-                } else if (current.secondary?.packageName == destroyedPkg) {
-                    _islandState.update { it.copy(secondary = null) }
+            override fun onSessionDestroyed() {
+                trackedControllers.remove(controller.sessionToken)
+                val destroyedPkg = controller.packageName
+                if (activeMediaSnapshot?.packageName == destroyedPkg) {
+                    activeMediaSnapshot = null
                 }
+                val fallback = pickPreferredController(trackedControllers.values.map { it.first })
+                if (fallback != null) {
+                    activeMediaController = fallback
+                    publishFromController(fallback, fallbackArt = null, contentIntent = null, force = true)
+                } else {
+                    activeMediaController = null
+                    val current = _islandState.value
+                    if (current.packageName == destroyedPkg && isMediaType(current.activeType)) {
+                        clearActiveNotification()
+                    } else if (current.secondary?.packageName == destroyedPkg) {
+                        _islandState.update { it.copy(secondary = null, hasActiveMedia = false) }
+                    }
+                }
+            }
+        }
+
+    private fun handleControllerEvent(controller: MediaController) {
+        val state = controller.playbackState?.state
+        val isNowPlaying = state == PlaybackState.STATE_PLAYING
+        if (isNowPlaying) {
+            // Quien empieza a reproducir gana prioridad INMEDIATA (YouTube reemplaza a Spotify sin cerrarlo)
+            if (activeMediaController?.sessionToken != controller.sessionToken) {
+                mediaDismissedKey = ""
+            }
+            activeMediaController = controller
+            publishFromController(controller, fallbackArt = null, contentIntent = null, force = true)
+            return
+        }
+
+        // Si se pausó el reproductor activo, buscar si otro (ej. YouTube o Spotify) SÍ está reproduciendo
+        val anotherPlaying = trackedControllers.values
+            .map { it.first }
+            .firstOrNull {
+                it.sessionToken != controller.sessionToken &&
+                    it.playbackState?.state == PlaybackState.STATE_PLAYING &&
+                    isTypeAllowed(classifyMediaPackage(it.packageName), _islandState.value.settings)
+            }
+        if (anotherPlaying != null) {
+            activeMediaController = anotherPlaying
+            mediaDismissedKey = ""
+            publishFromController(anotherPlaying, fallbackArt = null, contentIntent = null, force = true)
+        } else if (activeMediaController?.sessionToken == controller.sessionToken) {
+            publishFromController(controller, fallbackArt = null, contentIntent = null, force = false)
+        }
+    }
+
+    private fun syncTrackedControllers(controllers: List<MediaController>?) {
+        val list = controllers.orEmpty()
+        val liveTokens = list.map { it.sessionToken }.toSet()
+
+        // Desregistrar sesiones ya cerradas
+        val toRemove = trackedControllers.keys.filter { it !in liveTokens }
+        toRemove.forEach { token ->
+            trackedControllers.remove(token)?.let { (ctrl, cb) ->
+                try {
+                    ctrl.unregisterCallback(cb)
+                } catch (_: Exception) {}
+            }
+        }
+
+        // Registrar cada sesión nueva (Spotify, YouTube, YouTube Music, reproductores FLAC, etc.)
+        list.forEach { ctrl ->
+            if (ctrl.sessionToken !in trackedControllers) {
+                val cb = createControllerCallback(ctrl)
+                try {
+                    ctrl.registerCallback(cb, mainHandler)
+                    trackedControllers[ctrl.sessionToken] = ctrl to cb
+                } catch (_: Exception) {}
             }
         }
     }
 
     private val sessionsChangedListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            syncTrackedControllers(controllers)
             val selected = pickPreferredController(controllers)
             if (selected != null) {
                 bindMediaController(selected, fallbackArt = null, contentIntent = null)
             } else if (activeMediaController != null) {
-                detachMediaCallback()
+                activeMediaController = null
                 activeMediaSnapshot = null
                 val current = _islandState.value
                 if (isMediaType(current.activeType)) {
@@ -921,22 +1014,18 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        detachMediaCallback()
+        detachAllMediaCallbacks()
         try {
             sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
-        } catch (_: Exception) {
-            // Ignorar
-        }
+        } catch (_: Exception) {}
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
-        detachMediaCallback()
+        detachAllMediaCallbacks()
         try {
             sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
-        } catch (_: Exception) {
-            // Ignorar
-        }
+        } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -949,12 +1038,22 @@ class IslandNotificationListener : NotificationListenerService() {
         }
         if (allowed.isEmpty()) return null
 
+        // PRIORIDAD 1: quien esté REALMENTE reproduciendo (STATE_PLAYING)
         val playing = allowed.filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-        val pool = if (playing.isNotEmpty()) playing else allowed
+        if (playing.isNotEmpty()) {
+            // Si el activo sigue reproduciendo, respetarlo; si no, preferir YouTube/Spotify/otro
+            val activeStillPlaying = playing.firstOrNull { it.sessionToken == activeMediaController?.sessionToken }
+            if (activeStillPlaying != null) return activeStillPlaying
+            return playing.firstOrNull { isYouTubePackage(it.packageName) }
+                ?: playing.firstOrNull { isSpotifyPackage(it.packageName) }
+                ?: playing.firstOrNull()
+        }
 
-        return pool.firstOrNull { isYouTubePackage(it.packageName) }
-            ?: pool.firstOrNull { isSpotifyPackage(it.packageName) }
-            ?: pool.firstOrNull()
+        // PRIORIDAD 2: sesión en buffer o lista
+        return allowed.firstOrNull { it.sessionToken == activeMediaController?.sessionToken }
+            ?: allowed.firstOrNull { isYouTubePackage(it.packageName) }
+            ?: allowed.firstOrNull { isSpotifyPackage(it.packageName) }
+            ?: allowed.firstOrNull()
     }
 
     private fun isYouTubePackage(pkg: String): Boolean {
@@ -967,22 +1066,27 @@ class IslandNotificationListener : NotificationListenerService() {
 
     private fun isSpotifyPackage(pkg: String): Boolean = pkg.lowercase().contains("spotify")
 
+    private fun isTikTokPackage(pkg: String): Boolean {
+        val lower = pkg.lowercase()
+        return lower == "com.zhiliaoapp.musically" ||
+            lower == "com.ss.android.ugc.trill" ||
+            lower.contains("tiktok")
+    }
+
     private fun classifyMediaPackage(pkg: String): IslandActivityType = when {
+        isTikTokPackage(pkg) -> IslandActivityType.TIKTOK
         isYouTubePackage(pkg) -> IslandActivityType.YOUTUBE
         isSpotifyPackage(pkg) -> IslandActivityType.SPOTIFY
         else -> IslandActivityType.MUSIC
     }
 
-    private fun detachMediaCallback() {
-        val prev = registeredCallbackController
-        if (prev != null) {
+    private fun detachAllMediaCallbacks() {
+        trackedControllers.values.forEach { (ctrl, cb) ->
             try {
-                prev.unregisterCallback(mediaCallback)
-            } catch (_: Exception) {
-                // Ignorar
-            }
-            registeredCallbackController = null
+                ctrl.unregisterCallback(cb)
+            } catch (_: Exception) {}
         }
+        trackedControllers.clear()
         activeMediaController = null
     }
 
@@ -991,18 +1095,31 @@ class IslandNotificationListener : NotificationListenerService() {
         fallbackArt: Bitmap?,
         contentIntent: PendingIntent?
     ) {
-        val sameToken = activeMediaController?.sessionToken == controller.sessionToken
-        if (!sameToken) {
-            detachMediaCallback()
-            activeMediaController = controller
+        if (controller.sessionToken !in trackedControllers) {
+            val cb = createControllerCallback(controller)
             try {
-                controller.registerCallback(mediaCallback, mainHandler)
-                registeredCallbackController = controller
-            } catch (_: Exception) {
-                // Ignorar si la sesión cerró
-            }
+                controller.registerCallback(cb, mainHandler)
+                trackedControllers[controller.sessionToken] = controller to cb
+            } catch (_: Exception) {}
         }
-        publishFromController(controller, fallbackArt = fallbackArt, contentIntent = contentIntent, force = fallbackArt != null)
+
+        val currentActive = activeMediaController
+        val newIsPlaying = controller.playbackState?.state == PlaybackState.STATE_PLAYING
+        val oldIsPlaying = currentActive?.playbackState?.state == PlaybackState.STATE_PLAYING
+
+        // Solo reemplazar al controlador activo si el nuevo está reproduciendo O el viejo NO está reproduciendo
+        val shouldSwitch = currentActive == null ||
+            currentActive.sessionToken == controller.sessionToken ||
+            newIsPlaying ||
+            !oldIsPlaying
+
+        if (shouldSwitch) {
+            if (currentActive?.sessionToken != controller.sessionToken) {
+                mediaDismissedKey = ""
+            }
+            activeMediaController = controller
+            publishFromController(controller, fallbackArt = fallbackArt, contentIntent = contentIntent, force = fallbackArt != null || newIsPlaying)
+        }
     }
 
     private fun publishFromController(
@@ -1306,10 +1423,32 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val combined = "$rawTitle $rawText $rawSub".trim()
         val lowerCombined = combined.lowercase()
+        val templateName = extras.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+        val isMessagingOrDialerPkg = pkg.contains("whatsapp") ||
+            pkg.contains("telegram") ||
+            pkg.contains("facebook.orca") ||
+            pkg.contains("dialer") ||
+            pkg.contains("incallui") ||
+            pkg.contains("telecom")
+        val hasCallKeyword = lowerCombined.contains("llamada") ||
+            lowerCombined.contains("videollamada") ||
+            lowerCombined.contains("llamando") ||
+            lowerCombined.contains("marcando") ||
+            lowerCombined.contains("en curso") ||
+            lowerCombined.contains("entrante") ||
+            lowerCombined.contains("ringing") ||
+            lowerCombined.contains("incoming") ||
+            lowerCombined.contains("ongoing call") ||
+            lowerCombined.contains("voice call") ||
+            lowerCombined.contains("video call") ||
+            lowerCombined.contains("calling")
 
-        val isCall = category == Notification.CATEGORY_CALL
+        val isCall = category == Notification.CATEGORY_CALL ||
+            templateName.contains("CallStyle", ignoreCase = true) ||
+            (isMessagingOrDialerPkg && (notification.fullScreenIntent != null || hasCallKeyword))
         val isNavigation = category == Notification.CATEGORY_NAVIGATION || pkg in NAV_PACKAGES
         val isDelivery = pkg in DELIVERY_PACKAGES || lowerCombined.contains("repartidor") || lowerCombined.contains("en camino")
+        val isTikTok = isTikTokPackage(pkg)
         val isSpotify = isSpotifyPackage(pkg)
         val isYouTube = isYouTubePackage(pkg)
         val isMedia = category == Notification.CATEGORY_TRANSPORT
@@ -1324,7 +1463,7 @@ class IslandNotificationListener : NotificationListenerService() {
         val isConnectivity = CONNECTIVITY_KEYWORDS.any { pkg.contains(it) }
 
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        if (!isCall && !isNavigation && !isDelivery && !isSpotify && !isYouTube && !isMedia && !isAlarmOrTimer && !isRecorder && !isHotspot && !isAI && !isSports && !isPayment) {
+        if (!isCall && !isNavigation && !isDelivery && !isTikTok && !isSpotify && !isYouTube && !isMedia && !isAlarmOrTimer && !isRecorder && !isHotspot && !isAI && !isSports && !isPayment) {
             if (pkg in BLOCKED_PACKAGES) return
             if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
             if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return
@@ -1334,6 +1473,7 @@ class IslandNotificationListener : NotificationListenerService() {
             isCall -> IslandActivityType.CALL
             isNavigation -> IslandActivityType.NAVIGATION
             isDelivery -> IslandActivityType.DELIVERY
+            isTikTok -> IslandActivityType.TIKTOK
             isYouTube -> IslandActivityType.YOUTUBE
             isSpotify -> IslandActivityType.SPOTIFY
             isMedia -> IslandActivityType.MUSIC
@@ -1354,7 +1494,7 @@ class IslandNotificationListener : NotificationListenerService() {
         }
 
         if (!isTypeAllowed(activityType, settings)) return
-        if (rawTitle.isBlank() && rawText.isBlank() && rawSub.isBlank()) return
+        if (rawTitle.isBlank() && rawText.isBlank() && rawSub.isBlank() && !isCall) return
         if (rawTitle.lowercase() in BLOCKED_TITLES && !isCall) return
 
         val aiProviderName = when {
@@ -1386,6 +1526,7 @@ class IslandNotificationListener : NotificationListenerService() {
             IslandActivityType.TELEGRAM -> "Telegram"
             IslandActivityType.MESSENGER -> "Messenger"
             IslandActivityType.INSTAGRAM -> "Instagram"
+            IslandActivityType.TIKTOK -> "TikTok"
             IslandActivityType.AI_ASSISTANT -> aiProviderName
             IslandActivityType.WEATHER -> "Clima"
             IslandActivityType.RECORDER -> "Grabadora"

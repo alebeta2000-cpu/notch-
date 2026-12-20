@@ -35,6 +35,7 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
     <application
         android:allowBackup="false"
@@ -64,6 +65,15 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".service.IslandAccessibilityService"
+            android:exported="false"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
 `,
@@ -71,7 +81,7 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/model/IslandState.kt',
       language: 'kotlin',
-      summary: 'Estados v1.1.0: Barra predeterminada, IA Siri, Clima, Gaming HUD, Telegram/Messenger, Portapapeles, Wallet y Pop-up',
+      summary: 'Estados v1.2.0: TikTok animado, Accesibilidad privada, IA Siri, Clima, Gaming HUD, Telegram/Messenger y barra predeterminada',
       content: `package com.nothing.phone3.glyph.model
 
 import android.graphics.Bitmap
@@ -118,7 +128,7 @@ class IslandPrefs(context: android.content.Context)
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/IslandNotificationListener.kt',
       language: 'kotlin',
-      summary: 'v1.1.0: RemoteInput (respuesta real WhatsApp/TG), seekTo, pop-up freeform, Wallet QR, IA, Clima y batería L/R/Estuche',
+      summary: 'v1.2.0: multi-sesión Spotify↔YouTube, llamadas WhatsApp entrantes/salientes, TikTok, RemoteInput, seekTo y pop-up',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.KeyguardManager
@@ -192,7 +202,7 @@ class IslandNotificationListener : NotificationListenerService() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/NothingIslandOverlayService.kt',
       language: 'kotlin',
-      summary: 'v1.1.0: Barra predeterminada (hora/Wi-Fi/BT/W), onda IA estilo Siri, FPS/RAM/Temp, scrubber y Edge LED',
+      summary: 'v1.2.0: TYPE_ACCESSIBILITY_OVERLAY táctil, hit target 48dp, expansión elástica estilo iPhone y animación TikTok',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.Service
@@ -245,7 +255,7 @@ class NothingIslandOverlayService : Service() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/MainActivity.kt',
       language: 'kotlin',
-      summary: 'v1.1.0: 4 pestañas limpias (Inicio, Barra predeterminada, Ajustes, Apps) + permisos y portapapeles',
+      summary: 'v1.2.0: Permisos de Accesibilidad, Notificaciones y Llamadas + pruebas rápidas TikTok y WhatsApp Call',
       content: `package com.nothing.phone3.glyph
 
 import android.os.Bundle
@@ -268,7 +278,7 @@ class MainActivity : ComponentActivity() {
     {
       path: 'android/app/build.gradle.kts',
       language: 'gradle',
-      summary: 'Jetpack Compose + Lifecycle Compose v1.1.0 + icono adaptativo (SDK 35)',
+      summary: 'Jetpack Compose + Lifecycle Compose v1.2.0 + Accesibilidad privada (SDK 35)',
       content: `plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -282,8 +292,8 @@ android {
         applicationId = "com.nothing.phone3.glyph"
         minSdk = 34
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.1.0"
+        versionCode = 11
+        versionName = "1.2.0"
     }
 }
 `,

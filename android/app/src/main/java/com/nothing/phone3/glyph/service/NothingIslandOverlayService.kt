@@ -44,6 +44,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -61,6 +63,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -173,6 +176,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -184,9 +188,18 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        @Volatile
+        private var activeInstanceRef: WeakReference<NothingIslandOverlayService>? = null
+
+        fun requestWindowReattach() {
+            val svc = activeInstanceRef?.get() ?: return
+            svc.mainHandler.post { svc.reattachOverlayWindow() }
+        }
     }
 
-    private lateinit var windowManager: WindowManager
+    private var windowManager: WindowManager? = null
+    private var attachedWindowType: Int = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
     private var overlayView: ComposeView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var targetCutoutCenterYPx: Int = 0
@@ -426,6 +439,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        activeInstanceRef = WeakReference(this)
         IslandNotificationListener.initSettings(this)
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
@@ -506,7 +520,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         if (currentlyFocusable == focusable) return
         params.flags = if (focusable) params.flags and flag.inv() else params.flags or flag
         try {
-            windowManager.updateViewLayout(view, params)
+            windowManager?.updateViewLayout(view, params)
         } catch (_: Exception) {
             // Ignorar
         }
@@ -637,8 +651,8 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("Nothing Notch v1.1.0 activo")
-            .setContentText("Barra predeterminada, IA, clima, GPS y multitarea")
+            .setContentTitle("Nothing Notch v1.2.0 activo")
+            .setContentText("Accesibilidad, llamadas, Spotify/YouTube, TikTok y multitarea")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -663,10 +677,40 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         }
     }
 
-    private fun attachOverlay() {
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+    private fun reattachOverlayWindow() {
+        if (!isRunning) return
+        val a11yService = IslandAccessibilityService.instance
+        val desiredType = if (a11yService != null) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+        if (overlayView != null && attachedWindowType == desiredType) return
 
-        val metrics = windowManager.currentWindowMetrics
+        overlayView?.let { oldView ->
+            try { windowManager?.removeViewImmediate(oldView) } catch (_: Exception) {}
+        }
+        overlayView = null
+        overlayParams = null
+        hasAutoCalibratedScreenY = false
+        isViewLaidOut = false
+        attachOverlay()
+    }
+
+    private fun attachOverlay() {
+        val a11yService = IslandAccessibilityService.instance
+        val useA11yOverlay = a11yService != null
+        val targetWm = (if (useA11yOverlay) {
+            a11yService?.getSystemService(WINDOW_SERVICE) as? WindowManager
+        } else null) ?: (getSystemService(WINDOW_SERVICE) as WindowManager)
+        windowManager = targetWm
+        attachedWindowType = if (useA11yOverlay) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+
+        val metrics = targetWm.currentWindowMetrics
         val insets = metrics.windowInsets
         val cutout = insets.displayCutout
         val density = resources.displayMetrics.density
@@ -692,7 +736,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            attachedWindowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -761,14 +805,9 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                             if (IslandNotificationListener.isTransientType(state.activeType)) {
                                 IslandNotificationListener.scheduleAutoHide()
                             }
-                        } else if (state.activeType == IslandActivityType.IDLE) {
-                            IslandNotificationListener.updateState { it.copy(isExpanded = true) }
-                        } else if (state.settings.allowGestures) {
-                            val opened = IslandNotificationListener.openActiveApp(ctx)
-                            if (!opened) {
-                                IslandNotificationListener.updateState { it.copy(isExpanded = true) }
-                            }
                         } else {
+                            // Un toque siempre expande con animación elástica estilo iPhone
+                            // para respuesta táctil inmediata y acceso a controles / Abrir / Pop-up
                             IslandNotificationListener.updateState { it.copy(isExpanded = true) }
                         }
                     },
@@ -833,7 +872,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                 if (abs(delta) >= 2) {
                     params.y += delta
                     try {
-                        windowManager.updateViewLayout(view, params)
+                        windowManager?.updateViewLayout(view, params)
                     } catch (_: IllegalArgumentException) {}
                 }
                 view.viewTreeObserver.removeOnGlobalLayoutListener(this)
@@ -841,7 +880,23 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         })
 
         overlayView = view
-        windowManager.addView(view, params)
+        try {
+            targetWm.addView(view, params)
+        } catch (_: Exception) {
+            if (useA11yOverlay) {
+                val fallbackWm = getSystemService(WINDOW_SERVICE) as WindowManager
+                windowManager = fallbackWm
+                attachedWindowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                try {
+                    fallbackWm.addView(view, params)
+                } catch (_: Exception) {
+                    overlayView = null
+                }
+            } else {
+                overlayView = null
+            }
+        }
     }
 
     private fun observeOverlayUpdates() {
@@ -906,20 +961,24 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             params.x = desiredXPx
             if (abs(deltaY) >= 2) params.y += deltaY
             try {
-                windowManager.updateViewLayout(view, params)
+                windowManager?.updateViewLayout(view, params)
             } catch (_: IllegalArgumentException) {}
         }
     }
 
     override fun onDestroy() {
         isRunning = false
+        if (activeInstanceRef?.get() === this) {
+            activeInstanceRef = null
+        }
         unregisterLocalMonitors()
         serviceScope.cancel()
         overlayView?.let {
-            try { windowManager.removeViewImmediate(it) } catch (_: Exception) {}
+            try { windowManager?.removeViewImmediate(it) } catch (_: Exception) {}
         }
         overlayView = null
         overlayParams = null
+        windowManager = null
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
     }
@@ -951,23 +1010,29 @@ fun NothingIslandRoot(
         !state.isExpanded && !state.isSwipedHidden && settings.allowSplitIsland && state.secondary != null
     var dragAccum by remember { mutableFloatStateOf(0f) }
 
+    val enableSwipeGesture = settings.allowGestures && !state.isExpanded && state.activeType != IslandActivityType.IDLE
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.pointerInput(state.isSwipedHidden, state.activeType, settings.allowGestures) {
-            if (!settings.allowGestures || state.isExpanded) return@pointerInput
-            detectHorizontalDragGestures(
-                onDragStart = { dragAccum = 0f },
-                onDragEnd = {
-                    if (abs(dragAccum) > 72f) {
-                        onSwipe(if (dragAccum > 0f) 1 else -1)
+        modifier = Modifier
+            .padding(vertical = 8.dp)
+            .then(
+                if (enableSwipeGesture) {
+                    Modifier.pointerInput(state.isSwipedHidden, state.activeType) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragAccum = 0f },
+                            onDragEnd = {
+                                if (abs(dragAccum) > 72f) {
+                                    onSwipe(if (dragAccum > 0f) 1 else -1)
+                                }
+                                dragAccum = 0f
+                            },
+                            onDragCancel = { dragAccum = 0f },
+                            onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount }
+                        )
                     }
-                    dragAccum = 0f
-                },
-                onDragCancel = { dragAccum = 0f },
-                onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount }
+                } else Modifier
             )
-        }
     ) {
         NothingIslandCapsule(
             state = state,
@@ -1059,10 +1124,20 @@ fun NothingIslandCapsule(
     val isAI = state.activeType == IslandActivityType.AI_ASSISTANT
     val compactHeightDp = settings.compactHeightDp.coerceIn(24, 40)
 
-    val springSpecDp = if (settings.bouncyAnimation) {
-        spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-    } else {
-        spring<androidx.compose.ui.unit.Dp>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+    // Curva orgánica estilo iPhone Dynamic Island: rebote suave al expandir, cierre firme al reducir
+    val springSpecDp = when {
+        !settings.bouncyAnimation -> spring<androidx.compose.ui.unit.Dp>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        )
+        state.isExpanded -> spring<androidx.compose.ui.unit.Dp>(
+            dampingRatio = 0.70f,
+            stiffness = 360f
+        )
+        else -> spring<androidx.compose.ui.unit.Dp>(
+            dampingRatio = 0.86f,
+            stiffness = 460f
+        )
     }
 
     val targetCompactWidth = when {
@@ -1083,13 +1158,37 @@ fun NothingIslandCapsule(
     val animatedCorner by animateDpAsState(targetValue = targetCorner, animationSpec = springSpecDp, label = "islandR")
 
     val pulseScale = remember { Animatable(1f) }
+    val expandPopScale = remember { Animatable(1f) }
     LaunchedEffect(state.eventSeq) {
         if (state.eventSeq > 0L && !state.isExpanded && !isIdle) {
-            pulseScale.snapTo(0.95f)
+            pulseScale.snapTo(0.94f)
             pulseScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
             )
+        }
+    }
+    LaunchedEffect(state.isExpanded) {
+        if (settings.bouncyAnimation) {
+            if (state.isExpanded) {
+                expandPopScale.snapTo(0.96f)
+                expandPopScale.animateTo(
+                    targetValue = 1.032f,
+                    animationSpec = tween(durationMillis = 120)
+                )
+                expandPopScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f)
+                )
+            } else {
+                expandPopScale.snapTo(0.985f)
+                expandPopScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f)
+                )
+            }
+        } else {
+            expandPopScale.snapTo(1f)
         }
     }
 
@@ -1130,8 +1229,9 @@ fun NothingIslandCapsule(
     Box(
         modifier = Modifier
             .graphicsLayer {
-                scaleX = pulseScale.value
-                scaleY = pulseScale.value
+                val s = pulseScale.value * expandPopScale.value
+                scaleX = s
+                scaleY = s
             }
             .width(animatedWidth)
             .widthIn(max = 346.dp)
@@ -1159,7 +1259,10 @@ fun NothingIslandCapsule(
 
         AnimatedContent(
             targetState = contentKey,
-            transitionSpec = { fadeIn(tween(140)).togetherWith(fadeOut(tween(80))) },
+            transitionSpec = {
+                (fadeIn(tween(170)) + scaleIn(initialScale = 0.90f, animationSpec = tween(200)))
+                    .togetherWith(fadeOut(tween(80)) + scaleOut(targetScale = 0.94f, animationSpec = tween(90)))
+            },
             label = "islandContent"
         ) { _ ->
             when {
@@ -1446,6 +1549,7 @@ private fun CompactActiveRow(
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             when {
                 isAI -> SiriOrb(sizeDp = 16)
+                state.activeType == IslandActivityType.TIKTOK -> TikTokGlyphIcon(sizeDp = 16)
                 coverBitmap != null && isMedia -> Image(
                     bitmap = coverBitmap.asImageBitmap(),
                     contentDescription = "Portada",
@@ -1466,6 +1570,7 @@ private fun CompactActiveRow(
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 when {
+                    state.activeType == IslandActivityType.TIKTOK -> TikTokWaveBars()
                     isMedia -> MiniEqualizer(color = accentColor, isPlaying = state.isPlaying)
                     isAI -> SiriWaveBars()
                     state.activeType == IslandActivityType.WEATHER -> {
@@ -1566,6 +1671,63 @@ private fun SiriWaveBars() {
     }
 }
 
+@Composable
+private fun TikTokGlyphIcon(sizeDp: Int = 16) {
+    val t = rememberInfiniteTransition(label = "ttGlyph")
+    val beat by t.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse),
+        label = "ttBeat"
+    )
+    Box(
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .graphicsLayer {
+                scaleX = beat
+                scaleY = beat
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Default.MusicNote,
+            contentDescription = null,
+            tint = Color(0xFF25F4EE),
+            modifier = Modifier.size((sizeDp - 1).dp).offset(x = (-1).dp, y = (-0.5).dp)
+        )
+        Icon(
+            Icons.Default.MusicNote,
+            contentDescription = null,
+            tint = Color(0xFFFE2C55),
+            modifier = Modifier.size((sizeDp - 1).dp).offset(x = 1.dp, y = 0.5.dp)
+        )
+        Icon(
+            Icons.Default.MusicNote,
+            contentDescription = "TikTok",
+            tint = Color.White,
+            modifier = Modifier.size((sizeDp - 1).dp)
+        )
+    }
+}
+
+@Composable
+private fun TikTokWaveBars() {
+    val transition = rememberInfiniteTransition(label = "ttWave")
+    val b1 by transition.animateFloat(0.35f, 1f, infiniteRepeatable(tween(340), RepeatMode.Reverse), label = "tb1")
+    val b2 by transition.animateFloat(1f, 0.30f, infiniteRepeatable(tween(280), RepeatMode.Reverse), label = "tb2")
+    val b3 by transition.animateFloat(0.45f, 0.95f, infiniteRepeatable(tween(390), RepeatMode.Reverse), label = "tb3")
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.height(14.dp)
+    ) {
+        Box(Modifier.width(2.2.dp).height((12f * b1).dp).clip(CircleShape).background(Color(0xFF25F4EE)))
+        Box(Modifier.width(2.2.dp).height((13f * b2).dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.width(2.2.dp).height((12f * b3).dp).clip(CircleShape).background(Color(0xFFFE2C55)))
+    }
+}
+
 private fun accentColorFor(
     type: IslandActivityType,
     navDir: NavTurnDirection = NavTurnDirection.STRAIGHT,
@@ -1573,6 +1735,7 @@ private fun accentColorFor(
 ): Color = when (type) {
     IslandActivityType.SPOTIFY -> Color(0xFF1DB954)
     IslandActivityType.YOUTUBE -> Color(0xFFFF0033)
+    IslandActivityType.TIKTOK -> Color(0xFFFE2C55)
     IslandActivityType.WHATSAPP -> Color(0xFF25D366)
     IslandActivityType.TELEGRAM -> Color(0xFF29A9EB)
     IslandActivityType.MESSENGER -> Color(0xFF0084FF)
@@ -1603,6 +1766,7 @@ private fun CompactActivityIcon(
 ) {
     when (type) {
         IslandActivityType.INSTAGRAM -> Box(Modifier.size(9.dp).clip(CircleShape).background(accentColor))
+        IslandActivityType.TIKTOK -> TikTokGlyphIcon(sizeDp = 14)
         IslandActivityType.YOUTUBE -> Icon(Icons.Default.OndemandVideo, "YouTube", tint = accentColor, modifier = Modifier.size(14.dp))
         IslandActivityType.SPOTIFY, IslandActivityType.MUSIC -> Icon(Icons.Default.MusicNote, "Música", tint = accentColor, modifier = Modifier.size(14.dp))
         IslandActivityType.WHATSAPP, IslandActivityType.TELEGRAM, IslandActivityType.MESSENGER -> Icon(Icons.Default.ChatBubble, "Mensaje", tint = accentColor, modifier = Modifier.size(13.dp))
@@ -1765,6 +1929,12 @@ private fun ExpandedIslandContent(
         ) {
             when {
                 isAI -> SiriOrb(sizeDp = 42)
+                state.activeType == IslandActivityType.TIKTOK -> Box(
+                    modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF15121B)).border(1.dp, Color(0x44FE2C55), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    TikTokGlyphIcon(sizeDp = 24)
+                }
                 state.activeType == IslandActivityType.NAVIGATION || state.activeType == IslandActivityType.DELIVERY -> {
                     MiniGpsRoutePreview(state.navDirection, accentColor)
                 }
@@ -1819,6 +1989,7 @@ private fun ExpandedIslandContent(
                         state.activeType == IslandActivityType.CALL ->
                             "En llamada · ${formatSec((((nowMs - state.callStartRealtimeMs).coerceAtLeast(0L)) / 1000L).toInt())}"
                         state.activeType == IslandActivityType.TIMER -> "Restante · ${formatSec(liveTimerSec)}"
+                        state.activeType == IslandActivityType.TIKTOK -> state.subtitle.ifBlank { "TikTok · Viendo videos" }
                         state.activeType == IslandActivityType.SPORTS -> state.scoreDetail.ifBlank { state.subtitle }
                         else -> state.subtitle.ifBlank { "Toca o mantén presionado" }
                     },
@@ -1831,6 +2002,7 @@ private fun ExpandedIslandContent(
 
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when {
+                    state.activeType == IslandActivityType.TIKTOK -> TikTokWaveBars()
                     isMedia -> MiniEqualizer(color = accentColor, isPlaying = state.isPlaying)
                     isAI -> SiriWaveBars()
                     state.activeType == IslandActivityType.WEATHER && state.weatherTemp.isNotBlank() ->
@@ -2112,6 +2284,15 @@ private fun ExpandedIslandContent(
                     }
                     if (state.settings.enablePopupWindow) {
                         QuickChip("Pop-up", Modifier.width(68.dp), onClick = onOpenPopup)
+                    }
+                }
+            }
+
+            state.activeType == IslandActivityType.TIKTOK -> {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickChip("Abrir TikTok", Modifier.weight(1f), onClick = onOpenApp)
+                    if (state.settings.enablePopupWindow) {
+                        QuickChip("Pop-up", Modifier.width(72.dp), onClick = onOpenPopup)
                     }
                 }
             }

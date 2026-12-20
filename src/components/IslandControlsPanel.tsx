@@ -12,6 +12,7 @@ import {
   Layers,
   Lock,
   MessageCircle,
+  Music2,
   Navigation,
   Phone,
   PlaySquare,
@@ -50,6 +51,7 @@ const LIVE_ACTIVITIES: {
   {id: 'waze', label: 'Waze GPS', icon: Navigation},
   {id: 'music', label: 'Spotify', icon: Disc3},
   {id: 'youtube', label: 'YouTube', icon: PlaySquare},
+  {id: 'tiktok', label: 'TikTok', icon: Music2},
   {id: 'call', label: 'Llamada', icon: Phone},
   {id: 'timer', label: 'Temporizador', icon: Clock},
   {id: 'sports', label: 'Deportes', icon: Trophy},
@@ -280,7 +282,7 @@ export const IslandControlsPanel: React.FC<IslandControlsPanelProps> = ({
         <div className="pt-2 border-t border-[#26262B] flex items-start gap-2.5 text-xs text-[#9CA3AF]">
           <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            La app Android v1.0.5 lee notificaciones de Google Maps, Waze, Spotify, YouTube y sensores locales de cámara/micrófono sin pedir permiso de Internet.
+            La app Android v1.2.0 añade Accesibilidad privada (toques sobre la barra + TikTok + llamadas WA), cambio fluido Spotify↔YouTube, permiso de llamadas y expansión elástica estilo iPhone sin pedir Internet.
           </p>
         </div>
       </div>
