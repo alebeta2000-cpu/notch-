@@ -28,6 +28,8 @@ class IslandPrefs(context: Context) {
         enableEdgeLed = prefs.getBoolean("enableEdgeLed", true),
         enableMaterialYou = prefs.getBoolean("enableMaterialYou", false),
         enableDefaultNotifBar = prefs.getBoolean("enableDefaultNotifBar", true),
+        defaultBarShowBattery = prefs.getBoolean("defaultBarShowBattery", false),
+        defaultBarShowBluetooth = prefs.getBoolean("defaultBarShowBluetooth", false),
         enableQuickReply = prefs.getBoolean("enableQuickReply", true),
         enablePopupWindow = prefs.getBoolean("enablePopupWindow", true),
         enableClipboardShelf = prefs.getBoolean("enableClipboardShelf", true),
@@ -51,7 +53,12 @@ class IslandPrefs(context: Context) {
         allowPrivacyDots = prefs.getBoolean("allowPrivacyDots", true),
         allowSplitIsland = prefs.getBoolean("allowSplitIsland", true),
         allowGestures = prefs.getBoolean("allowGestures", true),
-        touchSafeMode = prefs.getBoolean("touchSafeMode", true),
+        touchSafeMode = if (!prefs.getBoolean("v13_camera_migrated", false)) {
+            prefs.edit().putBoolean("v13_camera_migrated", true).putBoolean("touchSafeMode", false).apply()
+            false
+        } else {
+            prefs.getBoolean("touchSafeMode", false)
+        },
         allowOtherApps = prefs.getBoolean("allowOtherApps", true),
         hideContentOnLockScreen = prefs.getBoolean("hideContentOnLockScreen", false)
     )
@@ -72,6 +79,8 @@ class IslandPrefs(context: Context) {
             .putBoolean("enableEdgeLed", settings.enableEdgeLed)
             .putBoolean("enableMaterialYou", settings.enableMaterialYou)
             .putBoolean("enableDefaultNotifBar", settings.enableDefaultNotifBar)
+            .putBoolean("defaultBarShowBattery", settings.defaultBarShowBattery)
+            .putBoolean("defaultBarShowBluetooth", settings.defaultBarShowBluetooth)
             .putBoolean("enableQuickReply", settings.enableQuickReply)
             .putBoolean("enablePopupWindow", settings.enablePopupWindow)
             .putBoolean("enableClipboardShelf", settings.enableClipboardShelf)
@@ -96,6 +105,7 @@ class IslandPrefs(context: Context) {
             .putBoolean("allowSplitIsland", settings.allowSplitIsland)
             .putBoolean("allowGestures", settings.allowGestures)
             .putBoolean("touchSafeMode", settings.touchSafeMode)
+            .putBoolean("v13_camera_migrated", true)
             .putBoolean("allowOtherApps", settings.allowOtherApps)
             .putBoolean("hideContentOnLockScreen", settings.hideContentOnLockScreen)
             .apply()

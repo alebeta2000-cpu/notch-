@@ -282,7 +282,7 @@ export const IslandControlsPanel: React.FC<IslandControlsPanelProps> = ({
         <div className="pt-2 border-t border-[#26262B] flex items-start gap-2.5 text-xs text-[#9CA3AF]">
           <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            La app Android v1.2.0 añade Accesibilidad privada (toques sobre la barra + TikTok + llamadas WA), cambio fluido Spotify↔YouTube, permiso de llamadas y expansión elástica estilo iPhone sin pedir Internet.
+            La app Android v1.3.0 cubre la cámara frontal, no desaparece en Ajustes (Accesibilidad), detecta la IA abierta, corrige llamadas colgadas de WhatsApp, muestra solo hora + Wi-Fi en reposo y se despliega/retrae desde la cámara al encender o apagar.
           </p>
         </div>
       </div>

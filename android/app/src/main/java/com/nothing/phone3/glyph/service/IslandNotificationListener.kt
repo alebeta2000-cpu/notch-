@@ -80,6 +80,10 @@ class IslandNotificationListener : NotificationListenerService() {
         private var mediaDismissedKey: String = ""
 
         private var callEndPendingIntent: PendingIntent? = null
+        @Volatile
+        private var activeCallFromA11y: Boolean = false
+        @Volatile
+        private var activeCallKey: String = ""
         private var timerActionPendingIntent: PendingIntent? = null
         private var timerContentIntent: PendingIntent? = null
         private var navContentIntent: PendingIntent? = null
@@ -301,6 +305,75 @@ class IslandNotificationListener : NotificationListenerService() {
 
         fun clearTikTokIfActive() {
             if (_islandState.value.activeType == IslandActivityType.TIKTOK) {
+                restoreMediaOrIdle()
+            }
+        }
+
+        fun showAIPresence(pkg: String, providerName: String) {
+            val current = _islandState.value
+            if (!current.settings.allowAI) return
+            if (current.activeType == IslandActivityType.CALL || current.activeType == IslandActivityType.NAVIGATION) return
+            if (current.activeType == IslandActivityType.AI_ASSISTANT && current.aiProvider == providerName) return
+            val sec = if (current.settings.allowSplitIsland && isLiveBackgroundType(current.activeType) && current.activeType != IslandActivityType.AI_ASSISTANT) {
+                toSecondary(current)
+            } else current.secondary
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.AI_ASSISTANT,
+                    packageName = pkg,
+                    appLabel = "$providerName · IA",
+                    title = providerName,
+                    subtitle = "Usando $providerName",
+                    aiProvider = providerName,
+                    coverArt = null,
+                    secondary = sec,
+                    isSwipedHidden = false,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+        }
+
+        fun clearAIIfActive() {
+            if (_islandState.value.activeType == IslandActivityType.AI_ASSISTANT) {
+                restoreMediaOrIdle()
+            }
+        }
+
+        fun showCallFromA11y(pkg: String, appLabel: String, title: String, subtitle: String) {
+            val current = _islandState.value
+            if (!current.settings.allowCalls) return
+            activeCallFromA11y = true
+            val sec = if (current.settings.allowSplitIsland && isLiveBackgroundType(current.activeType) && current.activeType != IslandActivityType.CALL) {
+                toSecondary(current)
+            } else current.secondary
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.CALL,
+                    packageName = pkg,
+                    appLabel = appLabel,
+                    title = title,
+                    subtitle = subtitle,
+                    callStartRealtimeMs = if (it.activeType == IslandActivityType.CALL && it.callStartRealtimeMs > 0L) it.callStartRealtimeMs else SystemClock.elapsedRealtime(),
+                    callMuted = false,
+                    secondary = sec,
+                    isSwipedHidden = false,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+        }
+
+        fun clearCallFromA11y() {
+            if (_islandState.value.activeType == IslandActivityType.CALL && (activeCallFromA11y || callEndPendingIntent == null)) {
+                clearCallIfActive()
+            }
+        }
+
+        fun clearCallIfActive() {
+            callEndPendingIntent = null
+            activeCallFromA11y = false
+            activeCallKey = ""
+            if (_islandState.value.activeType == IslandActivityType.CALL) {
+                _islandState.update { it.copy(callStartRealtimeMs = 0L, callMuted = false) }
                 restoreMediaOrIdle()
             }
         }
@@ -541,14 +614,17 @@ class IslandNotificationListener : NotificationListenerService() {
 
         fun endCall() {
             val endIntent = callEndPendingIntent
+            callEndPendingIntent = null
+            activeCallFromA11y = false
+            activeCallKey = ""
             if (endIntent != null) {
                 try {
                     endIntent.send()
                 } catch (_: Exception) {
                     // Ignorar
                 }
-                callEndPendingIntent = null
             }
+            _islandState.update { it.copy(callStartRealtimeMs = 0L, callMuted = false) }
             clearActiveNotification()
         }
 
@@ -1629,6 +1705,11 @@ class IslandNotificationListener : NotificationListenerService() {
         val timerSec = if (isAlarmOrTimer) parseTimerSeconds(combined) else 0
         val scoreMatch = if (isSports) SCORE_REGEX.find(combined) else null
 
+        if (isCall) {
+            activeCallFromA11y = false
+            activeCallKey = sbn.key.orEmpty()
+        }
+
         val resolvedTitle = rawTitle.ifBlank { appName }
         _islandState.update { state ->
             state.copy(
@@ -1692,6 +1773,17 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         val current = _islandState.value
+        val sbnKey = sbn.key.orEmpty()
+        if (current.activeType == IslandActivityType.CALL) {
+            val isCallNotifRemoved = (activeCallKey.isNotBlank() && sbnKey == activeCallKey) ||
+                current.packageName == sbn.packageName ||
+                sbn.notification?.category == Notification.CATEGORY_CALL
+            if (isCallNotifRemoved) {
+                autoHideJob?.cancel()
+                clearCallIfActive()
+                return
+            }
+        }
         val activeTitle = sbn.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val matchesCurrent = current.packageName == sbn.packageName &&
             !isMediaType(current.activeType) &&

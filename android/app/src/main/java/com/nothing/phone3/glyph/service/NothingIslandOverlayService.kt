@@ -38,14 +38,13 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -115,6 +114,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -153,6 +153,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -185,6 +186,9 @@ import kotlin.math.abs
 class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     companion object {
+        const val ACTION_SHUTDOWN_ANIM = "com.nothing.phone3.glyph.ACTION_SHUTDOWN_ANIM"
+        private const val HIT_PAD_TOP_DP = 6
+
         @Volatile
         var isRunning: Boolean = false
             private set
@@ -206,6 +210,8 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     private var statusBarHeightPx: Int = 0
     private var hasAutoCalibratedScreenY: Boolean = false
     private var isViewLaidOut: Boolean = false
+    private var isShuttingDown = false
+    private val powerVisible = mutableStateOf(false)
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -633,6 +639,17 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SHUTDOWN_ANIM) {
+            if (!isShuttingDown) {
+                isShuttingDown = true
+                powerVisible.value = false
+                IslandNotificationListener.updateState { it.copy(isExpanded = false) }
+                mainHandler.postDelayed({ stopSelf() }, 320L)
+            }
+            return START_NOT_STICKY
+        }
+        isShuttingDown = false
+        powerVisible.value = true
         if (isViewLaidOut) {
             val s = IslandNotificationListener.islandState.value.settings
             updateOverlayPosition(s.verticalOffsetDp, s.horizontalOffsetDp, s.compactHeightDp, s.touchSafeMode)
@@ -651,8 +668,8 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("Nothing Notch v1.2.0 activo")
-            .setContentText("Accesibilidad, llamadas, Spotify/YouTube, TikTok y multitarea")
+            .setContentTitle("Nothing Notch v1.3.0 activo")
+            .setContentText("Cámara frontal, IA en vivo, barra limpia y llamadas")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -669,11 +686,13 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     ): Int {
         val density = resources.displayMetrics.density
         val pillHeightPx = (compactHeightDp * density).toInt()
+        val hitPadTopPx = (HIT_PAD_TOP_DP * density).toInt()
         val userOffsetPx = (verticalOffsetDp * density).toInt()
         return if (touchSafeMode) {
-            statusBarHeightPx + (4 * density).toInt() + userOffsetPx
+            statusBarHeightPx + (2 * density).toInt() - hitPadTopPx + userOffsetPx
         } else {
-            targetCutoutCenterYPx - (pillHeightPx / 2) + userOffsetPx
+            // Centrar la cápsula visible directamente sobre el punch-hole de la cámara frontal
+            targetCutoutCenterYPx - (pillHeightPx / 2) - hitPadTopPx + userOffsetPx
         }
     }
 
@@ -779,6 +798,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             }
             setContent {
                 val state by IslandNotificationListener.islandState.collectAsState()
+                val visible by powerVisible
                 val ctx = LocalContext.current
                 val materialAccent = if (state.settings.enableMaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     dynamicDarkColorScheme(ctx).primary
@@ -786,6 +806,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
 
                 NothingIslandRoot(
                     state = state,
+                    powerVisible = visible,
                     safeCompactMaxDp = safeCompactMaxDp,
                     materialAccent = materialAccent,
                     onTap = {
@@ -897,6 +918,13 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                 overlayView = null
             }
         }
+
+        // Disparar animación de encendido (extensión suave desde la cámara frontal)
+        mainHandler.post {
+            if (!isShuttingDown) {
+                powerVisible.value = true
+            }
+        }
     }
 
     private fun observeOverlayUpdates() {
@@ -934,6 +962,33 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                 val s = IslandNotificationListener.islandState.value
                 if (s.activeType == IslandActivityType.GAMING || s.isExpanded) {
                     IslandNotificationListener.updateState { it.copy(ramUsedPct = readRamUsedPercent()) }
+                }
+            }
+        }
+
+        // Watchdog anti-llamada fantasma: si terminó el audio de WhatsApp/llamada, limpia la isla solo
+        serviceScope.launch {
+            var idleChecks = 0
+            while (true) {
+                delay(1200L)
+                val s = IslandNotificationListener.islandState.value
+                if (s.activeType == IslandActivityType.CALL) {
+                    val elapsed = if (s.callStartRealtimeMs > 0L) SystemClock.elapsedRealtime() - s.callStartRealtimeMs else 0L
+                    val mode = try { audioManager?.mode ?: AudioManager.MODE_NORMAL } catch (_: Exception) { AudioManager.MODE_NORMAL }
+                    val inAudioCall = mode == AudioManager.MODE_IN_CALL ||
+                        mode == AudioManager.MODE_IN_COMMUNICATION ||
+                        mode == AudioManager.MODE_RINGTONE
+                    if (!inAudioCall && elapsed > 4000L) {
+                        idleChecks++
+                        if (idleChecks >= 2) {
+                            idleChecks = 0
+                            IslandNotificationListener.clearCallIfActive()
+                        }
+                    } else {
+                        idleChecks = 0
+                    }
+                } else {
+                    idleChecks = 0
                 }
             }
         }
@@ -989,6 +1044,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
 @Composable
 fun NothingIslandRoot(
     state: IslandState,
+    powerVisible: Boolean,
     safeCompactMaxDp: Int,
     materialAccent: Color?,
     onTap: () -> Unit,
@@ -1007,15 +1063,15 @@ fun NothingIslandRoot(
 ) {
     val settings = state.settings
     val showSecondaryBubble =
-        !state.isExpanded && !state.isSwipedHidden && settings.allowSplitIsland && state.secondary != null
+        powerVisible && !state.isExpanded && !state.isSwipedHidden && settings.allowSplitIsland && state.secondary != null
     var dragAccum by remember { mutableFloatStateOf(0f) }
 
-    val enableSwipeGesture = settings.allowGestures && !state.isExpanded && state.activeType != IslandActivityType.IDLE
+    val enableSwipeGesture = powerVisible && settings.allowGestures && !state.isExpanded && state.activeType != IslandActivityType.IDLE
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .padding(vertical = 8.dp)
+            .padding(top = 6.dp, bottom = 10.dp)
             .then(
                 if (enableSwipeGesture) {
                     Modifier.pointerInput(state.isSwipedHidden, state.activeType) {
@@ -1036,6 +1092,7 @@ fun NothingIslandRoot(
     ) {
         NothingIslandCapsule(
             state = state,
+            powerVisible = powerVisible,
             safeCompactMaxDp = if (showSecondaryBubble) (safeCompactMaxDp - 34).coerceAtLeast(116) else safeCompactMaxDp,
             materialAccent = materialAccent,
             onTap = onTap,
@@ -1102,6 +1159,7 @@ private fun SecondaryActivityBubble(
 @Composable
 fun NothingIslandCapsule(
     state: IslandState,
+    powerVisible: Boolean,
     safeCompactMaxDp: Int,
     materialAccent: Color?,
     onTap: () -> Unit,
@@ -1124,71 +1182,62 @@ fun NothingIslandCapsule(
     val isAI = state.activeType == IslandActivityType.AI_ASSISTANT
     val compactHeightDp = settings.compactHeightDp.coerceIn(24, 40)
 
-    // Curva orgánica estilo iPhone Dynamic Island: rebote suave al expandir, cierre firme al reducir
+    // Animación de encendido/apagado: nace desde la cámara frontal y se retrae a ella al apagar
+    val powerProgress by animateFloatAsState(
+        targetValue = if (powerVisible) 1f else 0f,
+        animationSpec = if (powerVisible) {
+            spring(dampingRatio = 0.72f, stiffness = 290f)
+        } else {
+            tween(durationMillis = 260)
+        },
+        label = "powerProgress"
+    )
+
+    // Curva única ultra fluida a 120Hz (evita saltos hacia abajo al expandir)
     val springSpecDp = when {
         !settings.bouncyAnimation -> spring<androidx.compose.ui.unit.Dp>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         )
         state.isExpanded -> spring<androidx.compose.ui.unit.Dp>(
-            dampingRatio = 0.70f,
-            stiffness = 360f
+            dampingRatio = 0.80f,
+            stiffness = 390f
         )
         else -> spring<androidx.compose.ui.unit.Dp>(
-            dampingRatio = 0.86f,
-            stiffness = 460f
+            dampingRatio = 0.90f,
+            stiffness = 480f
         )
     }
 
     val targetCompactWidth = when {
         state.isSwipedHidden -> 50.dp
-        showDefaultBar -> minOf(212, safeCompactMaxDp + 24).dp
+        showDefaultBar -> {
+            val extra = (if (settings.defaultBarShowBattery) 34 else 0) + (if (settings.defaultBarShowBluetooth) 16 else 0)
+            minOf(136 + extra, safeCompactMaxDp + 24).dp
+        }
         isIdle -> settings.idleWidthDp.coerceIn(32, 96).dp
         state.activeType == IslandActivityType.GAMING -> minOf(210, safeCompactMaxDp + 20).dp
         else -> minOf(settings.compactWidthDp.coerceIn(116, 198), safeCompactMaxDp).dp
     }
-    val targetWidth = if (state.isExpanded && !state.isSwipedHidden) 334.dp else targetCompactWidth
+    val desiredWidth = if (state.isExpanded && !state.isSwipedHidden) 334.dp else targetCompactWidth
+    val effectiveTargetWidth = lerp(28.dp, desiredWidth, powerProgress.coerceIn(0f, 1.04f))
     val targetCorner = if (state.isExpanded && !state.isSwipedHidden) {
-        settings.expandedCornerDp.coerceIn(12, 28).dp
+        settings.expandedCornerDp.coerceIn(14, 28).dp
     } else {
         (compactHeightDp / 2f).dp
     }
 
-    val animatedWidth by animateDpAsState(targetValue = targetWidth, animationSpec = springSpecDp, label = "islandW")
+    val animatedWidth by animateDpAsState(targetValue = effectiveTargetWidth, animationSpec = springSpecDp, label = "islandW")
     val animatedCorner by animateDpAsState(targetValue = targetCorner, animationSpec = springSpecDp, label = "islandR")
 
     val pulseScale = remember { Animatable(1f) }
-    val expandPopScale = remember { Animatable(1f) }
     LaunchedEffect(state.eventSeq) {
-        if (state.eventSeq > 0L && !state.isExpanded && !isIdle) {
-            pulseScale.snapTo(0.94f)
+        if (state.eventSeq > 0L && !state.isExpanded && !isIdle && powerVisible) {
+            pulseScale.snapTo(0.95f)
             pulseScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f)
             )
-        }
-    }
-    LaunchedEffect(state.isExpanded) {
-        if (settings.bouncyAnimation) {
-            if (state.isExpanded) {
-                expandPopScale.snapTo(0.96f)
-                expandPopScale.animateTo(
-                    targetValue = 1.032f,
-                    animationSpec = tween(durationMillis = 120)
-                )
-                expandPopScale.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f)
-                )
-            } else {
-                expandPopScale.snapTo(0.985f)
-                expandPopScale.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f)
-                )
-            }
-        } else {
-            expandPopScale.snapTo(1f)
         }
     }
 
@@ -1219,8 +1268,8 @@ fun NothingIslandCapsule(
         )
         !settings.showBorder -> SolidColor(Color.Transparent)
         state.isSwipedHidden -> SolidColor(Color(0xFF2B2B33))
-        state.isExpanded -> SolidColor(if (settings.enableEdgeLed) accentColor.copy(alpha = 0.52f) else NothingColors.BorderHairline)
-        showDefaultBar -> SolidColor(Color(0xFF26262D))
+        state.isExpanded -> SolidColor(if (settings.enableEdgeLed) accentColor.copy(alpha = 0.55f) else Color(0xFF2D2D36))
+        showDefaultBar -> SolidColor(Color(0xFF2C2C34))
         isIdle -> SolidColor(Color.Transparent)
         settings.enableEdgeLed -> SolidColor(accentColor.copy(alpha = 0.45f + (siriShift * 0.35f)))
         else -> SolidColor(accentColor.copy(alpha = 0.28f))
@@ -1229,9 +1278,9 @@ fun NothingIslandCapsule(
     Box(
         modifier = Modifier
             .graphicsLayer {
-                val s = pulseScale.value * expandPopScale.value
-                scaleX = s
-                scaleY = s
+                alpha = powerProgress.coerceIn(0f, 1f)
+                scaleX = pulseScale.value
+                scaleY = pulseScale.value
             }
             .width(animatedWidth)
             .widthIn(max = 346.dp)
@@ -1250,18 +1299,19 @@ fun NothingIslandCapsule(
             ),
         contentAlignment = Alignment.Center
     ) {
+        if (powerProgress < 0.25f) return@Box
+
         val contentKey = when {
             state.isSwipedHidden -> "hidden"
             state.isExpanded -> "expanded_${state.activeType}"
-            showDefaultBar -> "default_bar"
-            else -> "compact_${state.activeType}_${state.isPlaying}_${coverBitmap != null}_${state.privacyCamActive}_${state.privacyMicActive}"
+            showDefaultBar -> "default_bar_${settings.defaultBarShowBattery}_${settings.defaultBarShowBluetooth}"
+            else -> "compact_${state.activeType}_${state.isPlaying}_${coverBitmap != null}_${state.privacyCamActive}_${state.privacyMicActive}_${state.aiProvider}"
         }
 
         AnimatedContent(
             targetState = contentKey,
             transitionSpec = {
-                (fadeIn(tween(170)) + scaleIn(initialScale = 0.90f, animationSpec = tween(200)))
-                    .togetherWith(fadeOut(tween(80)) + scaleOut(targetScale = 0.94f, animationSpec = tween(90)))
+                fadeIn(tween(150, delayMillis = 35)).togetherWith(fadeOut(tween(65)))
             },
             label = "islandContent"
         ) { _ ->
@@ -1341,6 +1391,7 @@ private fun DefaultStatusBarPill(state: IslandState, accentColor: Color) {
         }
     }
 
+    // Isla limpia estilo Nothing OS: solo hora + Wi-Fi por defecto (+ BT y % opcionales)
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1350,12 +1401,14 @@ private fun DefaultStatusBarPill(state: IslandState, accentColor: Color) {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(Modifier.size(4.5.dp).clip(CircleShape).background(NothingColors.NothingRed))
             Text(
                 text = clockText,
                 color = NothingColors.OffWhite,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.4.sp
             )
             if (state.settings.allowPrivacyDots) {
                 if (state.privacyCamActive) Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF22C55E)))
@@ -1367,28 +1420,33 @@ private fun DefaultStatusBarPill(state: IslandState, accentColor: Color) {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (state.wifiConnected) {
-                Icon(Icons.Default.Wifi, "Wi-Fi", tint = NothingColors.OffWhite, modifier = Modifier.size(12.dp))
-            }
-            if (state.bluetoothConnected) {
+            Icon(
+                imageVector = if (state.wifiConnected) Icons.Default.Wifi else Icons.Default.WifiOff,
+                contentDescription = if (state.wifiConnected) "Wi-Fi activo" else "Sin Wi-Fi",
+                tint = if (state.wifiConnected) NothingColors.OffWhite else NothingColors.MutedGray,
+                modifier = Modifier.size(12.dp)
+            )
+            if (state.settings.defaultBarShowBluetooth && state.bluetoothConnected) {
                 Icon(Icons.Default.Bluetooth, "Bluetooth", tint = Color(0xFF60A5FA), modifier = Modifier.size(12.dp))
             }
             if (state.hotspotActive) {
                 Icon(Icons.Default.WifiTethering, "Hotspot", tint = Color(0xFF22C55E), modifier = Modifier.size(12.dp))
             }
-            val batColor = when {
-                state.isCharging -> Color(0xFF22C55E)
-                state.batteryLevel in 0..20 -> accentColor
-                else -> NothingColors.OffWhite
+            if (state.settings.defaultBarShowBattery) {
+                val batColor = when {
+                    state.isCharging -> Color(0xFF22C55E)
+                    state.batteryLevel in 0..20 -> accentColor
+                    else -> NothingColors.OffWhite
+                }
+                val batText = if (state.batteryLevel >= 0) "${state.batteryLevel}%" else "--%"
+                Text(
+                    text = if (state.isCharging && state.chargingWatts > 0) "${batText}·${state.chargingWatts}W" else batText,
+                    color = batColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
             }
-            val batText = if (state.batteryLevel >= 0) "${state.batteryLevel}%" else "--%"
-            Text(
-                text = if (state.isCharging && state.chargingWatts > 0) "${batText}·${state.chargingWatts}W" else batText,
-                color = batColor,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
         }
     }
 }
@@ -1409,12 +1467,17 @@ private fun IdleStatusCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "$clockText · Nothing Notch",
-                    color = NothingColors.OffWhite,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(NothingColors.NothingRed))
+                    Text(
+                        text = "$clockText · NOTHING NOTCH",
+                        color = NothingColors.OffWhite,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.6.sp
+                    )
+                }
                 val statusParts = buildList {
                     if (state.wifiConnected) add("Wi-Fi")
                     if (state.bluetoothConnected) add("BT")
@@ -1572,7 +1635,11 @@ private fun CompactActiveRow(
                 when {
                     state.activeType == IslandActivityType.TIKTOK -> TikTokWaveBars()
                     isMedia -> MiniEqualizer(color = accentColor, isPlaying = state.isPlaying)
-                    isAI -> SiriWaveBars()
+                    isAI -> {
+                        val aiShort = state.aiProvider.ifBlank { "IA" }.take(7)
+                        Text(aiShort, color = Color(0xFFD8B4FE), fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
+                        SiriWaveBars()
+                    }
                     state.activeType == IslandActivityType.WEATHER -> {
                         Text(state.weatherTemp.ifBlank { "22°" }, color = Color(0xFFFBBF24), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }

@@ -623,7 +623,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[#F4F4F5] truncate">Telegram · Canal Android</div>
-                <div className="text-[11px] text-[#9CA3AF] truncate">Nueva actualización v1.2.0 lista</div>
+                <div className="text-[11px] text-[#9CA3AF] truncate">Nueva actualización v1.3.0 lista</div>
               </div>
             </div>
             <button type="button" onClick={onDismissActive} className="p-1 text-[#71717A] hover:text-white"><X className="w-3.5 h-3.5" /></button>
@@ -864,8 +864,8 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
       default:
         return (
           <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
-            <span className="inline-flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-[#16A34A]" /> Nothing Notch · Offline seguro</span>
-            <span className="font-mono text-[11px] text-[#D71921]">v1.2.0</span>
+            <span className="inline-flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-[#D71921]" /> NOTHING NOTCH · OFFLINE</span>
+            <span className="font-mono text-[11px] text-[#D71921]">v1.3.0</span>
           </div>
         );
     }

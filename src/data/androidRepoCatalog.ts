@@ -81,7 +81,7 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/model/IslandState.kt',
       language: 'kotlin',
-      summary: 'Estados v1.2.0: TikTok animado, Accesibilidad privada, IA Siri, Clima, Gaming HUD, Telegram/Messenger y barra predeterminada',
+      summary: 'Estados v1.3.0: cubre cámara frontal, barra limpia hora+Wi-Fi, IA en vivo, TikTok animado y llamadas WA',
       content: `package com.nothing.phone3.glyph.model
 
 import android.graphics.Bitmap
@@ -128,7 +128,7 @@ class IslandPrefs(context: android.content.Context)
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/IslandNotificationListener.kt',
       language: 'kotlin',
-      summary: 'v1.2.0: multi-sesión Spotify↔YouTube, llamadas WhatsApp entrantes/salientes, TikTok, RemoteInput, seekTo y pop-up',
+      summary: 'v1.3.0: anti-llamada colgada WA, IA instantánea (ChatGPT/Claude/Gemini/Grok/DeepSeek), multi-sesión Spotify↔YouTube',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.KeyguardManager
@@ -202,7 +202,7 @@ class IslandNotificationListener : NotificationListenerService() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/NothingIslandOverlayService.kt',
       language: 'kotlin',
-      summary: 'v1.2.0: TYPE_ACCESSIBILITY_OVERLAY táctil, hit target 48dp, expansión elástica estilo iPhone y animación TikTok',
+      summary: 'v1.3.0: cubre cámara frontal, expansión fluida 120Hz, encendido/apagado animado, estilo Nothing OS y watchdog de llamadas',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.Service
@@ -255,7 +255,7 @@ class NothingIslandOverlayService : Service() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/MainActivity.kt',
       language: 'kotlin',
-      summary: 'v1.2.0: Permisos de Accesibilidad, Notificaciones y Llamadas + pruebas rápidas TikTok y WhatsApp Call',
+      summary: 'v1.3.0: apagado animado, atajos de notificaciones WhatsApp/Apps predeterminadas y toggles de barra limpia',
       content: `package com.nothing.phone3.glyph
 
 import android.os.Bundle
@@ -278,7 +278,7 @@ class MainActivity : ComponentActivity() {
     {
       path: 'android/app/build.gradle.kts',
       language: 'gradle',
-      summary: 'Jetpack Compose + Lifecycle Compose v1.2.0 + Accesibilidad privada (SDK 35)',
+      summary: 'Jetpack Compose + Lifecycle Compose v1.3.0 + Accesibilidad privada (SDK 35)',
       content: `plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -292,8 +292,8 @@ android {
         applicationId = "com.nothing.phone3.glyph"
         minSdk = 34
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.2.0"
+        versionCode = 12
+        versionName = "1.3.0"
     }
 }
 `,

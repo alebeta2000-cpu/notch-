@@ -219,7 +219,7 @@ fun NothingIslandControlScreen() {
                         letterSpacing = (-0.5).sp
                     )
                     Text(
-                        text = "v1.2.0 · OFFLINE · NOTHING OS",
+                        text = "v1.3.0 · OFFLINE · NOTHING OS",
                         color = NothingColors.MutedGray,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -290,7 +290,11 @@ fun NothingIslandControlScreen() {
                                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                                 )
                             } else if (serviceRunning) {
-                                context.stopService(Intent(context, NothingIslandOverlayService::class.java))
+                                // Animación de apagado: se retrae suavemente dentro de la cámara frontal
+                                val stopIntent = Intent(context, NothingIslandOverlayService::class.java).apply {
+                                    action = NothingIslandOverlayService.ACTION_SHUTDOWN_ANIM
+                                }
+                                context.startService(stopIntent)
                                 serviceRunning = false
                             } else {
                                 context.startForegroundService(Intent(context, NothingIslandOverlayService::class.java))
@@ -472,9 +476,9 @@ private fun HomeTab(
             text = when {
                 !canDrawOverlay -> "Concede el permiso de superposición para mostrar la isla sobre tus apps."
                 !notifListenerEnabled -> "Activa el acceso a notificaciones para convertirla en tu barra principal."
-                !a11yEnabled -> "Activa Accesibilidad para tocar la isla sobre la barra, ver TikTok y detectar llamadas de WhatsApp."
-                serviceRunning -> "Activa · Spotify/YouTube sincronizados, llamadas WA, TikTok animado y expansión estilo iPhone."
-                else -> "Todo listo. Presiona iniciar para activar Nothing Notch en tu teléfono."
+                !a11yEnabled -> "Activa Accesibilidad para que la isla NO desaparezca en Ajustes, cubra la cámara, detecte IA/TikTok y cuelgue llamadas WA."
+                serviceRunning -> "Activa · Cubre la cámara frontal, IA en vivo, barra limpia (hora + Wi-Fi) y animación fluida."
+                else -> "Todo listo. Presiona iniciar para ver cómo se despliega Nothing Notch desde tu cámara."
             },
             color = NothingColors.MutedGray,
             fontSize = 12.sp,
@@ -748,35 +752,48 @@ private fun DefaultBarTab(
         ) {
             Row(
                 modifier = Modifier
-                    .width(214.dp)
+                    .width(if (settings.defaultBarShowBattery || settings.defaultBarShowBluetooth) 196.dp else 140.dp)
                     .height(30.dp)
                     .clip(CircleShape)
                     .background(Color.Black)
-                    .border(1.dp, Color(0xFF2A2A32), CircleShape)
+                    .border(1.dp, Color(0xFF2C2C34), CircleShape)
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(clockText, color = NothingColors.OffWhite, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(4.5.dp).clip(CircleShape).background(NothingColors.NothingRed))
+                    Text(clockText, color = NothingColors.OffWhite, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Wifi, null, tint = if (state.wifiConnected) NothingColors.OffWhite else NothingColors.MutedGray, modifier = Modifier.size(12.dp))
-                    Icon(Icons.Default.Bluetooth, null, tint = if (state.bluetoothConnected) Color(0xFF60A5FA) else NothingColors.MutedGray, modifier = Modifier.size(12.dp))
-                    Text(
-                        text = if (state.batteryLevel >= 0) "${state.batteryLevel}%" else "86%",
-                        color = if (state.isCharging) Color(0xFF22C55E) else NothingColors.OffWhite,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    if (settings.defaultBarShowBluetooth) {
+                        Icon(Icons.Default.Bluetooth, null, tint = if (state.bluetoothConnected) Color(0xFF60A5FA) else NothingColors.MutedGray, modifier = Modifier.size(12.dp))
+                    }
+                    if (settings.defaultBarShowBattery) {
+                        Text(
+                            text = if (state.batteryLevel >= 0) "${state.batteryLevel}%" else "86%",
+                            color = if (state.isCharging) Color(0xFF22C55E) else NothingColors.OffWhite,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
             }
         }
 
-        SettingToggle("Activar como barra principal (hora, Wi-Fi, BT y %)", settings.enableDefaultNotifBar) {
+        SettingToggle("Isla limpia en reposo (hora + Wi-Fi)", settings.enableDefaultNotifBar) {
             onUpdate { s -> s.copy(enableDefaultNotifBar = it) }
         }
+        SettingToggle("Mostrar batería (%) en reposo", settings.defaultBarShowBattery) {
+            onUpdate { s -> s.copy(defaultBarShowBattery = it) }
+        }
+        SettingToggle("Mostrar Bluetooth en reposo", settings.defaultBarShowBluetooth) {
+            onUpdate { s -> s.copy(defaultBarShowBluetooth = it) }
+        }
         Text(
-            text = "Muestra en tiempo real la hora, conexión Wi-Fi, Bluetooth, porcentaje de batería y potencia de carga directamente en la cápsula.",
+            text = "Cuando no hay ninguna app activa, muestra solo la hora y el estado de Wi-Fi con estilo minimalista Nothing OS.",
             color = NothingColors.MutedGray,
             fontSize = 11.sp
         )
@@ -796,6 +813,42 @@ private fun DefaultBarTab(
         PermissionRow(Icons.Default.DoNotDisturbOn, "6. Control No Molestar (gestos)", if (dndAccessGranted) "Activo" else "Opcional", dndAccessGranted, onOpenDndSettings)
 
         Spacer(modifier = Modifier.height(2.dp))
+        val barCtx = LocalContext.current
+        Button(
+            onClick = {
+                try {
+                    barCtx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_APP_PACKAGE, "com.whatsapp")
+                    })
+                } catch (_: Exception) {
+                    onOpenNotificationSettings()
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E2B1B))
+        ) {
+            Text("Notificaciones de WhatsApp (evitar duplicados)", color = Color(0xFF86EFAC), fontSize = 11.sp)
+        }
+        OutlinedButton(
+            onClick = {
+                try {
+                    barCtx.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                } catch (_: Exception) {
+                    onOpenDisplaySettings()
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("Apps predeterminadas (teléfono y avisos)", color = NothingColors.OffWhite, fontSize = 11.sp)
+        }
+        Text(
+            text = "Nota Android: no permite reemplazar el motor interno de llamadas de WhatsApp, pero activando Accesibilidad + Notificaciones + Llamadas Nothing Notch gestiona la vista principal. Además, Accesibilidad evita que desaparezca en Ajustes.",
+            color = NothingColors.MutedGray,
+            fontSize = 10.sp,
+            lineHeight = 14.sp
+        )
         Button(
             onClick = onOpenDisplaySettings,
             modifier = Modifier.fillMaxWidth(),
@@ -892,7 +945,7 @@ private fun SettingsTab(
             )
         }
 
-        SettingToggle("Modo 100% táctil (debajo del Wi-Fi/hora)", settings.touchSafeMode) { onUpdate { s -> s.copy(touchSafeMode = it) } }
+        SettingToggle("Bajar debajo de la barra (apagado = cubre cámara)", settings.touchSafeMode) { onUpdate { s -> s.copy(touchSafeMode = it) } }
         SettingSlider("Coordenada vertical (Y)", "${settings.verticalOffsetDp} dp", settings.verticalOffsetDp.toFloat(), -45f..30f) { onUpdate { s -> s.copy(verticalOffsetDp = it.toInt()) } }
         SettingSlider("Coordenada horizontal (X)", "${settings.horizontalOffsetDp} dp", settings.horizontalOffsetDp.toFloat(), -80f..80f) { onUpdate { s -> s.copy(horizontalOffsetDp = it.toInt()) } }
         SettingSlider("Ancho activo", "${settings.compactWidthDp} dp", settings.compactWidthDp.toFloat(), 116f..198f) { onUpdate { s -> s.copy(compactWidthDp = it.toInt()) } }

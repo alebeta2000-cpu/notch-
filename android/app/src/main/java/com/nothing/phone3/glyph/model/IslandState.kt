@@ -84,8 +84,10 @@ data class IslandSettings(
     val bouncyAnimation: Boolean = true,
     val enableEdgeLed: Boolean = true,
     val enableMaterialYou: Boolean = false,
-    // Barra principal predeterminada (hora, Wi-Fi, Bluetooth, batería)
+    // Barra principal predeterminada (limpia: hora + Wi-Fi por defecto)
     val enableDefaultNotifBar: Boolean = true,
+    val defaultBarShowBattery: Boolean = false,
+    val defaultBarShowBluetooth: Boolean = false,
     // Funciones avanzadas exclusivas de Android
     val enableQuickReply: Boolean = true,
     val enablePopupWindow: Boolean = true,
@@ -111,7 +113,7 @@ data class IslandSettings(
     val allowPrivacyDots: Boolean = true,
     val allowSplitIsland: Boolean = true,
     val allowGestures: Boolean = true,
-    val touchSafeMode: Boolean = true,
+    val touchSafeMode: Boolean = false,
     val allowOtherApps: Boolean = true,
     val hideContentOnLockScreen: Boolean = false
 )
