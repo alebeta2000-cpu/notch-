@@ -70,36 +70,54 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/model/IslandState.kt',
       language: 'kotlin',
-      summary: 'Estados de Spotify, WhatsApp, Instagram, Llamadas y privacidad',
+      summary: 'Estados v1.0.5: Spotify, YouTube, Maps/Waze GPS, Deportes, Pagos, Privacidad y Multitarea',
       content: `package com.nothing.phone3.glyph.model
 
+import android.graphics.Bitmap
+
 enum class IslandActivityType {
-    IDLE, WHATSAPP, INSTAGRAM, SPOTIFY, CALL, MUSIC, TIMER, CHARGING, APP_NOTIFICATION
+    IDLE, WHATSAPP, INSTAGRAM, SPOTIFY, YOUTUBE, CALL, MUSIC, TIMER, NAVIGATION, SPORTS, PAYMENT, CONNECTIVITY, SYSTEM_ALERT, APP_NOTIFICATION
 }
+
+data class IslandSettings(
+    val verticalOffsetDp: Int = 0,
+    val horizontalOffsetDp: Int = 0,
+    val idleWidthDp: Int = 38,
+    val compactWidthDp: Int = 152,
+    val compactHeightDp: Int = 30,
+    val cameraGapDp: Int = 34,
+    val expandedCornerDp: Int = 26,
+    val autoHideSeconds: Int = 6,
+    val showBorder: Boolean = true,
+    val showCoverArt: Boolean = true,
+    val bouncyAnimation: Boolean = true
+)
 
 data class IslandState(
     val activeType: IslandActivityType = IslandActivityType.IDLE,
-    val secondaryType: IslandActivityType? = null,
     val isExpanded: Boolean = false,
-    val packageName: String = "",
-    val appLabel: String = "",
     val title: String = "",
     val subtitle: String = "",
+    val coverArt: Bitmap? = null,
     val isPlaying: Boolean = false,
-    val mediaPositionMs: Long = 0L,
-    val mediaDurationMs: Long = 0L,
-    val isDeviceLocked: Boolean = false,
-    val hideContentOnLockScreen: Boolean = true,
-    val allowAllApps: Boolean = true,
-    val topMarginDp: Int = 8,
-    val maxCompactWidthDp: Int = 148
+    val settings: IslandSettings = IslandSettings()
 )
+`,
+    },
+    {
+      path: 'android/app/src/main/java/com/nothing/phone3/glyph/data/IslandPrefs.kt',
+      language: 'kotlin',
+      summary: 'Persistencia local (SharedPreferences) para posición, tamaño, animaciones y filtros por app',
+      content: `package com.nothing.phone3.glyph.data
+
+// Guarda y carga IslandSettings localmente en nothing_notch_prefs sin usar red
+class IslandPrefs(context: android.content.Context)
 `,
     },
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/IslandNotificationListener.kt',
       language: 'kotlin',
-      summary: 'Control real de Spotify (MediaSessionManager), WhatsApp, IG y llamadas',
+      summary: 'MediaController.Callback para YouTube y Spotify con portada, deduplicación y fallback sin trabas',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.KeyguardManager
@@ -249,7 +267,7 @@ class MainActivity : ComponentActivity() {
     {
       path: 'android/app/build.gradle.kts',
       language: 'gradle',
-      summary: 'Jetpack Compose + Lifecycle Compose v1.0.2 (SDK 35)',
+      summary: 'Jetpack Compose + Lifecycle Compose v1.0.5 (SDK 35)',
       content: `plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -263,8 +281,8 @@ android {
         applicationId = "com.nothing.phone3.glyph"
         minSdk = 34
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 6
+        versionName = "1.0.5"
     }
 }
 `,

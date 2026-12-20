@@ -7,24 +7,80 @@ import {buildAndroidRepoFiles} from './data/androidRepoCatalog';
 import {
   IslandActivity,
   IslandCalibration,
+  NavStepItem,
   NotchNotificationItem,
   PhoneScreenBackdrop,
+  SystemAlertKind,
   TrackItem,
+  VideoItem,
 } from './types/island';
 import {createZipBlob} from './utils/zipBuilder';
 
 type SectionTab = 'simulator' | 'android';
 
-const CALIBRATION_KEY = 'nothing_notch_safe_cal_v2';
+const CALIBRATION_KEY = 'nothing_notch_safe_cal_v4';
 
 const TRACKS: TrackItem[] = [
-  {id: 't1', title: 'Nothing Sound 01', artist: 'London Audio', durationSec: 196},
-  {id: 't2', title: 'Monochrome Beat', artist: 'Studio K', durationSec: 184},
+  {
+    id: 't1',
+    title: 'Nothing Sound 01',
+    artist: 'London Audio',
+    durationSec: 196,
+    coverStart: '#1DB954',
+    coverEnd: '#092414',
+  },
+  {
+    id: 't2',
+    title: 'Monochrome Beat',
+    artist: 'Studio K',
+    durationSec: 184,
+    coverStart: '#16A34A',
+    coverEnd: '#111827',
+  },
 ];
 
+const VIDEOS: VideoItem[] = [
+  {
+    id: 'v1',
+    title: 'Nothing Phone (3) Review',
+    channel: 'Canal Tech',
+    durationSec: 540,
+    thumbStart: '#FF0033',
+    thumbEnd: '#2A0810',
+  },
+  {
+    id: 'v2',
+    title: 'Lo-Fi Beats para programar',
+    channel: 'Night Session',
+    durationSec: 1200,
+    thumbStart: '#DC2626',
+    thumbEnd: '#18181B',
+  },
+];
+
+const NAV_STEPS: NavStepItem[] = [
+  {id: 'n1', direction: 'right', instruction: 'Gira a la derecha en Reforma', street: 'Av. Paseo de la Reforma', distance: '250 m', eta: '12 min'},
+  {id: 'n2', direction: 'straight', instruction: 'Continúa recto por Insurgentes', street: 'Insurgentes Sur', distance: '1.2 km', eta: '9 min'},
+  {id: 'n3', direction: 'left', instruction: 'Gira a la izquierda en Álvaro Obregón', street: 'Colonia Roma', distance: '400 m', eta: '4 min'},
+  {id: 'n4', direction: 'arrive', instruction: 'Has llegado a tu destino', street: 'Entrada principal', distance: '0 m', eta: 'Ahora'},
+];
+
+const SYSTEM_ORDER: SystemAlertKind[] = ['silent', 'airplane', 'flashlight', 'focus', 'low_battery'];
+
 const DEFAULT_CALIBRATION: IslandCalibration = {
-  idleWidth: 84,
-  maxCompactWidth: 142,
+  idleWidth: 74,
+  maxCompactWidth: 146,
+  cameraGap: 26,
+  horizontalOffset: 0,
+  verticalOffset: 0,
+  autoHideSeconds: 6,
+  showCoverArt: true,
+  bouncyAnimation: true,
+  showBorder: true,
+  showPrivacyDots: true,
+  privacyCam: false,
+  privacyMic: false,
+  enableGestures: true,
   hideOnLockScreen: true,
   allowAllApps: true,
   enabledApps: {
@@ -32,6 +88,10 @@ const DEFAULT_CALIBRATION: IslandCalibration = {
     instagram: true,
     calls: true,
     music: true,
+    youtube: true,
+    navigation: true,
+    sports: true,
+    system: true,
     others: true,
   },
 };
@@ -83,8 +143,12 @@ export default function App() {
   });
 
   const [trackIndex, setTrackIndex] = useState(0);
+  const [videoIndex, setVideoIndex] = useState(0);
+  const [navStepIndex, setNavStepIndex] = useState(0);
+  const [systemAlertIndex, setSystemAlertIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [musicElapsed, setMusicElapsed] = useState(42);
+  const [videoElapsed, setVideoElapsed] = useState(85);
 
   const [timerSeconds, setTimerSeconds] = useState(299);
   const [timerRunning, setTimerRunning] = useState(true);
@@ -95,6 +159,9 @@ export default function App() {
 
   const [tick, setTick] = useState(0);
   const track = TRACKS[trackIndex];
+  const video = VIDEOS[videoIndex];
+  const navStep = NAV_STEPS[navStepIndex];
+  const systemAlertKind = SYSTEM_ORDER[systemAlertIndex];
 
   useEffect(() => {
     const animTimer = window.setInterval(() => {
@@ -107,6 +174,9 @@ export default function App() {
     const secTimer = window.setInterval(() => {
       if (isPlaying && (activity === 'music' || secondaryActivity === 'music')) {
         setMusicElapsed((prev) => (prev + 1 >= track.durationSec ? 0 : prev + 1));
+      }
+      if (isPlaying && (activity === 'youtube' || secondaryActivity === 'youtube')) {
+        setVideoElapsed((prev) => (prev + 1 >= video.durationSec ? 0 : prev + 1));
       }
       if (timerRunning && (activity === 'timer' || secondaryActivity === 'timer')) {
         setTimerSeconds((prev) => (prev > 0 ? prev - 1 : 300));
@@ -121,6 +191,7 @@ export default function App() {
     activity,
     secondaryActivity,
     track.durationSec,
+    video.durationSec,
     timerRunning,
     callAnswered,
   ]);
@@ -245,10 +316,10 @@ export default function App() {
           <div className="flex flex-col gap-8">
             <section className="flex flex-col gap-2">
               <h1 className="text-3xl sm:text-4xl font-semibold text-[#F4F4F5] tracking-tight max-w-2xl text-balance">
-                Notch Dinámico ligero y seguro para Nothing Phone (3)
+                Notch Dinámico completo para Nothing Phone (3)
               </h1>
               <p className="text-sm text-[#9CA3AF] max-w-2xl leading-relaxed">
-                Diseñado al estilo iPhone con estética Nothing OS, sin usar Glyph y respetando siempre la hora y la batería. Controla Spotify y recibe WhatsApp, Instagram, llamadas y cualquier app sin permisos de Internet.
+                Actividades en vivo (Spotify, YouTube con portada, Google Maps y Waze GPS giro a giro, llamadas, temporizadores y marcadores), alertas del sistema, puntos de privacidad, multitarea dividida y gestos táctiles — 100% offline y sin Glyph.
               </p>
             </section>
 
@@ -262,22 +333,49 @@ export default function App() {
                   onCollapse={() => setExpanded(false)}
                   onDismissActive={() => {
                     setExpanded(false);
-                    setActivity('idle');
+                    if (secondaryActivity && secondaryActivity !== activity) {
+                      setActivity(secondaryActivity);
+                      setSecondaryActivity(null);
+                    } else {
+                      setActivity('idle');
+                    }
+                  }}
+                  onSwapSecondary={() => {
+                    if (!secondaryActivity) return;
+                    const prev = activity;
+                    setActivity(secondaryActivity);
+                    setSecondaryActivity(prev === 'idle' ? null : prev);
                   }}
                   backdrop={backdrop}
                   onChangeBackdrop={setBackdrop}
                   calibration={calibration}
                   track={track}
+                  video={video}
                   isPlaying={isPlaying}
                   musicElapsed={musicElapsed}
+                  videoElapsed={videoElapsed}
+                  navStep={navStep}
+                  onNextNavStep={() => setNavStepIndex((prev) => (prev + 1) % NAV_STEPS.length)}
+                  systemAlertKind={systemAlertKind}
+                  onCycleSystemAlert={() => setSystemAlertIndex((prev) => (prev + 1) % SYSTEM_ORDER.length)}
                   onTogglePlay={() => setIsPlaying((prev) => !prev)}
                   onPrevTrack={() => {
-                    setTrackIndex((prev) => (prev - 1 + TRACKS.length) % TRACKS.length);
-                    setMusicElapsed(0);
+                    if (activity === 'youtube') {
+                      setVideoIndex((prev) => (prev - 1 + VIDEOS.length) % VIDEOS.length);
+                      setVideoElapsed(0);
+                    } else {
+                      setTrackIndex((prev) => (prev - 1 + TRACKS.length) % TRACKS.length);
+                      setMusicElapsed(0);
+                    }
                   }}
                   onNextTrack={() => {
-                    setTrackIndex((prev) => (prev + 1) % TRACKS.length);
-                    setMusicElapsed(0);
+                    if (activity === 'youtube') {
+                      setVideoIndex((prev) => (prev + 1) % VIDEOS.length);
+                      setVideoElapsed(0);
+                    } else {
+                      setTrackIndex((prev) => (prev + 1) % TRACKS.length);
+                      setMusicElapsed(0);
+                    }
                   }}
                   timerSeconds={timerSeconds}
                   timerRunning={timerRunning}
@@ -311,8 +409,10 @@ export default function App() {
                   onSelectActivity={handleSelectActivity}
                   onToggleSecondary={handleToggleSecondary}
                   onToggleExpand={() => setExpanded((prev) => !prev)}
+                  onCycleSystemAlert={() => setSystemAlertIndex((prev) => (prev + 1) % SYSTEM_ORDER.length)}
                   calibration={calibration}
                   onChangeCalibration={setCalibration}
+                  onResetCalibration={() => setCalibration(DEFAULT_CALIBRATION)}
                 />
               </div>
             </div>

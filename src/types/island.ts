@@ -4,9 +4,25 @@ export type IslandActivity =
   | 'instagram'
   | 'call'
   | 'music'
+  | 'youtube'
   | 'timer'
+  | 'maps'
+  | 'waze'
+  | 'sports'
+  | 'payment'
+  | 'connectivity'
   | 'charging'
+  | 'system'
   | 'other_app';
+
+export type NavDirection = 'straight' | 'right' | 'left' | 'uturn' | 'arrive';
+
+export type SystemAlertKind =
+  | 'silent'
+  | 'airplane'
+  | 'flashlight'
+  | 'focus'
+  | 'low_battery';
 
 export type PhoneScreenBackdrop = 'homescreen' | 'lockscreen' | 'maps' | 'apps';
 
@@ -15,6 +31,26 @@ export interface TrackItem {
   title: string;
   artist: string;
   durationSec: number;
+  coverStart: string;
+  coverEnd: string;
+}
+
+export interface VideoItem {
+  id: string;
+  title: string;
+  channel: string;
+  durationSec: number;
+  thumbStart: string;
+  thumbEnd: string;
+}
+
+export interface NavStepItem {
+  id: string;
+  direction: NavDirection;
+  instruction: string;
+  street: string;
+  distance: string;
+  eta: string;
 }
 
 export interface NotchNotificationItem {
@@ -28,6 +64,17 @@ export interface NotchNotificationItem {
 export interface IslandCalibration {
   idleWidth: number;
   maxCompactWidth: number;
+  cameraGap: number;
+  horizontalOffset: number;
+  verticalOffset: number;
+  autoHideSeconds: number;
+  showCoverArt: boolean;
+  bouncyAnimation: boolean;
+  showBorder: boolean;
+  showPrivacyDots: boolean;
+  privacyCam: boolean;
+  privacyMic: boolean;
+  enableGestures: boolean;
   hideOnLockScreen: boolean;
   allowAllApps: boolean;
   enabledApps: {
@@ -35,6 +82,10 @@ export interface IslandCalibration {
     instagram: boolean;
     calls: boolean;
     music: boolean;
+    youtube: boolean;
+    navigation: boolean;
+    sports: boolean;
+    system: boolean;
     others: boolean;
   };
 }

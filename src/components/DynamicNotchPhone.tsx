@@ -1,30 +1,48 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {
+  ArrowUp,
   BatteryCharging,
+  BatteryLow,
   Bell,
+  Bluetooth,
   Check,
   Clock,
+  CornerUpLeft,
+  CornerUpRight,
+  CreditCard,
   Disc3,
+  Flashlight,
   Instagram,
   Lock,
+  MapPin,
   MessageCircle,
+  Moon,
+  Navigation,
   Pause,
   Phone,
   PhoneOff,
+  Plane,
   Play,
+  PlaySquare,
   Send,
   ShieldCheck,
   SkipBack,
   SkipForward,
+  Trophy,
+  Undo2,
   VolumeX,
   X,
 } from 'lucide-react';
 import {
   IslandActivity,
   IslandCalibration,
+  NavDirection,
+  NavStepItem,
   NotchNotificationItem,
   PhoneScreenBackdrop,
+  SystemAlertKind,
   TrackItem,
+  VideoItem,
 } from '../types/island';
 
 interface DynamicNotchPhoneProps {
@@ -34,15 +52,22 @@ interface DynamicNotchPhoneProps {
   onToggleExpand: () => void;
   onCollapse: () => void;
   onDismissActive: () => void;
+  onSwapSecondary: () => void;
   backdrop: PhoneScreenBackdrop;
   onChangeBackdrop: (b: PhoneScreenBackdrop) => void;
   calibration: IslandCalibration;
   track: TrackItem;
+  video: VideoItem;
   isPlaying: boolean;
   musicElapsed: number;
+  videoElapsed: number;
   onTogglePlay: () => void;
   onPrevTrack: () => void;
   onNextTrack: () => void;
+  navStep: NavStepItem;
+  onNextNavStep: () => void;
+  systemAlertKind: SystemAlertKind;
+  onCycleSystemAlert: () => void;
   timerSeconds: number;
   timerRunning: boolean;
   onToggleTimer: () => void;
@@ -68,6 +93,21 @@ const formatSec = (total: number) => {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 };
 
+const renderNavArrow = (direction: NavDirection, className = 'w-3.5 h-3.5 text-[#38BDF8]') => {
+  switch (direction) {
+    case 'right':
+      return <CornerUpRight className={className} />;
+    case 'left':
+      return <CornerUpLeft className={className} />;
+    case 'uturn':
+      return <Undo2 className={className} />;
+    case 'arrive':
+      return <MapPin className={className} />;
+    default:
+      return <ArrowUp className={className} />;
+  }
+};
+
 export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
   activity,
   secondaryActivity,
@@ -75,15 +115,22 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
   onToggleExpand,
   onCollapse,
   onDismissActive,
+  onSwapSecondary,
   backdrop,
   onChangeBackdrop,
   calibration,
   track,
+  video,
   isPlaying,
   musicElapsed,
+  videoElapsed,
   onTogglePlay,
   onPrevTrack,
   onNextTrack,
+  navStep,
+  onNextNavStep,
+  systemAlertKind,
+  onCycleSystemAlert,
   timerSeconds,
   timerRunning,
   onToggleTimer,
@@ -104,20 +151,50 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
 }) => {
   const [replyDraft, setReplyDraft] = useState('');
   const [replySentBanner, setReplySentBanner] = useState(false);
+  const [swipedHidden, setSwipedHidden] = useState(false);
+  const [swipeDir, setSwipeDir] = useState<'left' | 'right'>('right');
+  const [gestureToast, setGestureToast] = useState<string | null>(null);
+
+  const pressTimerRef = useRef<number | null>(null);
+  const longPressedRef = useRef(false);
+  const dragStartXRef = useRef<number | null>(null);
+
+  const showToast = (msg: string) => {
+    setGestureToast(msg);
+    window.setTimeout(() => setGestureToast(null), 1500);
+  };
 
   const isIdle = activity === 'idle';
   const isLockedScreen = backdrop === 'lockscreen';
   const hideSensitive = isLockedScreen && calibration.hideOnLockScreen;
+  const isNav = activity === 'maps' || activity === 'waze';
 
-  // Ancho compacto limitado estrictamente para no tocar la hora (izq) ni batería (der)
-  const safeCompactWidth = isIdle
-    ? Math.min(calibration.idleWidth, 112)
-    : Math.min(calibration.maxCompactWidth, 152);
+  const safeCompactWidth = swipedHidden
+    ? 52
+    : isIdle
+      ? Math.min(calibration.idleWidth, 112)
+      : Math.min(calibration.maxCompactWidth, 156);
 
   const hasSplit =
-    !expanded && !isIdle && secondaryActivity !== null && secondaryActivity !== activity;
+    !expanded && !isIdle && !swipedHidden && secondaryActivity !== null && secondaryActivity !== activity;
+
+  const getSystemAlertMeta = () => {
+    switch (systemAlertKind) {
+      case 'silent':
+        return {label: 'Modo silencio', sub: 'Alertas silenciadas', badge: 'SIL', Icon: VolumeX, color: '#A78BFA'};
+      case 'airplane':
+        return {label: 'Modo avión', sub: 'Conexiones pausadas', badge: 'AIR', Icon: Plane, color: '#38BDF8'};
+      case 'flashlight':
+        return {label: 'Linterna encendida', sub: 'Flash activo', badge: 'LUZ', Icon: Flashlight, color: '#FACC15'};
+      case 'focus':
+        return {label: 'Concentración', sub: 'No molestar activo', badge: 'DND', Icon: Moon, color: '#818CF8'};
+      case 'low_battery':
+        return {label: 'Batería baja', sub: '15% restante', badge: '15%', Icon: BatteryLow, color: '#EF4444'};
+    }
+  };
 
   const renderCompactLeft = () => {
+    if (swipedHidden) return null;
     switch (activity) {
       case 'whatsapp':
         return <MessageCircle className="w-3.5 h-3.5 text-[#25D366]" />;
@@ -126,12 +203,40 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
       case 'call':
         return <Phone className="w-3.5 h-3.5 text-[#16A34A]" />;
       case 'music':
-        return (
-          <Disc3
-            className={`w-3.5 h-3.5 text-[#1DB954] ${isPlaying ? 'animate-spin' : ''}`}
-            style={{animationDuration: '3s'}}
-          />
+        return calibration.showCoverArt ? (
+          <span
+            className="w-4 h-4 rounded-full border border-white/20 flex items-center justify-center shrink-0"
+            style={{background: `linear-gradient(135deg, ${track.coverStart}, ${track.coverEnd})`}}
+          >
+            <span className="text-[7px] text-white leading-none">♪</span>
+          </span>
+        ) : (
+          <Disc3 className={`w-3.5 h-3.5 text-[#1DB954] ${isPlaying ? 'animate-spin' : ''}`} style={{animationDuration: '3s'}} />
         );
+      case 'youtube':
+        return calibration.showCoverArt ? (
+          <span
+            className="w-5 h-3.5 rounded-[4px] border border-white/20 flex items-center justify-center shrink-0"
+            style={{background: `linear-gradient(135deg, ${video.thumbStart}, ${video.thumbEnd})`}}
+          >
+            <span className="text-[6px] text-white leading-none">▶</span>
+          </span>
+        ) : (
+          <PlaySquare className="w-3.5 h-3.5 text-[#FF0033]" />
+        );
+      case 'maps':
+      case 'waze':
+        return renderNavArrow(navStep.direction, activity === 'waze' ? 'w-3.5 h-3.5 text-[#33CCFF]' : 'w-3.5 h-3.5 text-[#4ADE80]');
+      case 'sports':
+        return <Trophy className="w-3.5 h-3.5 text-[#F59E0B]" />;
+      case 'payment':
+        return <CreditCard className="w-3.5 h-3.5 text-[#3B82F6]" />;
+      case 'connectivity':
+        return <Bluetooth className="w-3.5 h-3.5 text-[#60A5FA]" />;
+      case 'system': {
+        const meta = getSystemAlertMeta();
+        return <meta.Icon className="w-3.5 h-3.5" style={{color: meta.color}} />;
+      }
       case 'timer':
         return <Clock className="w-3.5 h-3.5 text-[#D71921]" />;
       case 'charging':
@@ -144,59 +249,130 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
   };
 
   const renderCompactRight = () => {
+    if (swipedHidden) return null;
+    const dot = calibration.showPrivacyDots ? (
+      calibration.privacyCam ? (
+        <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] ml-1 shrink-0" title="Cámara en uso" />
+      ) : calibration.privacyMic ? (
+        <span className="w-1.5 h-1.5 rounded-full bg-[#F97316] ml-1 shrink-0" title="Micrófono en uso" />
+      ) : null
+    ) : null;
+
+    let inner: React.ReactNode = null;
     switch (activity) {
       case 'whatsapp':
-        return (
-          <span className="text-[10px] font-medium text-[#25D366] truncate max-w-[44px]">
-            WA
-          </span>
-        );
+        inner = <span className="text-[10px] font-medium text-[#25D366]">WA</span>;
+        break;
       case 'instagram':
-        return (
-          <span className="text-[10px] font-medium text-[#E1306C] truncate max-w-[44px]">
-            IG
-          </span>
-        );
+        inner = <span className="text-[10px] font-medium text-[#E1306C]">IG</span>;
+        break;
       case 'call':
-        return (
-          <span className="font-mono text-[10px] text-[#16A34A] tabular-nums">
-            {callAnswered ? formatSec(callSeconds) : 'Llamada'}
-          </span>
-        );
+        inner = <span className="font-mono text-[10px] text-[#16A34A] tabular-nums">{callAnswered ? formatSec(callSeconds) : 'TEL'}</span>;
+        break;
       case 'music':
-        return (
+      case 'youtube': {
+        const eqColor = activity === 'youtube' ? '#FF0033' : '#1DB954';
+        inner = (
           <div className="flex items-end gap-[2px] h-3">
             {[0, 1, 2].map((bar) => (
               <span
                 key={bar}
-                className="w-[2px] rounded-full bg-[#1DB954] transition-all duration-150"
-                style={{
-                  height: `${isPlaying ? 4 + ((tick + bar * 2) % 4) * 2 : 3}px`,
-                }}
+                className="w-[2px] rounded-full transition-all duration-150"
+                style={{backgroundColor: eqColor, height: `${isPlaying ? 4 + ((tick + bar * 2) % 4) * 2 : 3}px`}}
               />
             ))}
           </div>
         );
+        break;
+      }
+      case 'maps':
+      case 'waze':
+        inner = <span className={`font-mono text-[10px] font-semibold tabular-nums ${activity === 'waze' ? 'text-[#33CCFF]' : 'text-[#4ADE80]'}`}>{navStep.distance}</span>;
+        break;
+      case 'sports':
+        inner = <span className="font-mono text-[10px] font-semibold text-[#F59E0B] tabular-nums">2-1</span>;
+        break;
+      case 'payment':
+        inner = <span className="text-[10px] font-semibold text-[#3B82F6]">NFC</span>;
+        break;
+      case 'connectivity':
+        inner = <span className="font-mono text-[10px] text-[#60A5FA] tabular-nums">84%</span>;
+        break;
+      case 'system': {
+        const meta = getSystemAlertMeta();
+        inner = <span className="font-mono text-[10px] font-semibold" style={{color: meta.color}}>{meta.badge}</span>;
+        break;
+      }
       case 'timer':
-        return (
-          <span className="font-mono text-[10px] text-[#F4F4F5] tabular-nums">
-            {formatSec(timerSeconds)}
-          </span>
-        );
+        inner = <span className="font-mono text-[10px] text-[#F4F4F5] tabular-nums">{formatSec(timerSeconds)}</span>;
+        break;
       case 'charging':
-        return (
-          <span className="font-mono text-[10px] text-[#16A34A] tabular-nums">
-            {batteryPct}%
-          </span>
-        );
+        inner = <span className="font-mono text-[10px] text-[#16A34A] tabular-nums">{batteryPct}%</span>;
+        break;
       case 'other_app':
-        return (
-          <span className="text-[10px] font-medium text-[#D4D4D8] truncate max-w-[44px]">
-            {otherAppMsg.app}
-          </span>
-        );
-      default:
-        return null;
+        inner = <span className="text-[10px] font-medium text-[#D4D4D8] truncate max-w-[38px]">{otherAppMsg.app.slice(0, 3)}</span>;
+        break;
+    }
+
+    return (
+      <span className="flex items-center">
+        {inner}
+        {dot}
+      </span>
+    );
+  };
+
+  const handleNotchPointerDown = (e: React.PointerEvent) => {
+    dragStartXRef.current = e.clientX;
+    longPressedRef.current = false;
+    if (calibration.enableGestures && !isIdle && !swipedHidden) {
+      pressTimerRef.current = window.setTimeout(() => {
+        longPressedRef.current = true;
+        onToggleExpand();
+        showToast(expanded ? 'Isla contraída' : 'Mantener presionado: expandida');
+      }, 420);
+    }
+  };
+
+  const handleNotchPointerUp = (e: React.PointerEvent) => {
+    if (pressTimerRef.current) {
+      window.clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    const startX = dragStartXRef.current;
+    dragStartXRef.current = null;
+
+    if (calibration.enableGestures && startX !== null) {
+      const dx = e.clientX - startX;
+      if (Math.abs(dx) > 36) {
+        if (!swipedHidden && !isIdle) {
+          setSwipedHidden(true);
+          setSwipeDir(dx > 0 ? 'right' : 'left');
+          if (expanded) onCollapse();
+          showToast('Oculto · desliza al lado opuesto');
+        } else if (swipedHidden && ((dx > 0 && swipeDir === 'left') || (dx < 0 && swipeDir === 'right'))) {
+          setSwipedHidden(false);
+          showToast('Isla restaurada');
+        }
+        return;
+      }
+    }
+
+    if (longPressedRef.current) return;
+    if (swipedHidden) {
+      setSwipedHidden(false);
+      showToast('Isla restaurada');
+      return;
+    }
+    if (isIdle) return;
+
+    if (expanded) {
+      onCollapse();
+    } else if (calibration.enableGestures) {
+      onToggleExpand();
+      showToast('1 toque abre la app · mantén para expandir');
+    } else {
+      onToggleExpand();
     }
   };
 
@@ -211,6 +387,148 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
 
   const renderExpandedBody = () => {
     switch (activity) {
+      case 'maps':
+      case 'waze': {
+        const isWaze = activity === 'waze';
+        const accent = isWaze ? '#33CCFF' : '#4ADE80';
+        return (
+          <div className="flex flex-col gap-2.5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              {/* Mini radar GPS vectorial */}
+              <div className="w-16 h-12 rounded-xl bg-[#0D1724] border border-white/15 flex items-center justify-center shrink-0 overflow-hidden relative">
+                <svg viewBox="0 0 64 48" className="w-full h-full">
+                  <line x1="0" y1="24" x2="64" y2="24" stroke={accent} strokeOpacity="0.18" strokeWidth="1" />
+                  <line x1="28" y1="0" x2="28" y2="48" stroke={accent} strokeOpacity="0.18" strokeWidth="1" />
+                  {navStep.direction === 'right' && (
+                    <path d="M28 42 L28 20 L54 20" fill="none" stroke={accent} strokeWidth="3.5" strokeLinecap="round" />
+                  )}
+                  {navStep.direction === 'left' && (
+                    <path d="M28 42 L28 20 L10 20" fill="none" stroke={accent} strokeWidth="3.5" strokeLinecap="round" />
+                  )}
+                  {navStep.direction === 'straight' && (
+                    <path d="M28 42 L28 8" fill="none" stroke={accent} strokeWidth="3.5" strokeLinecap="round" />
+                  )}
+                  {navStep.direction === 'uturn' && (
+                    <path d="M28 42 L28 14 L14 14 L14 32" fill="none" stroke={accent} strokeWidth="3.5" strokeLinecap="round" />
+                  )}
+                  {navStep.direction === 'arrive' && (
+                    <circle cx="28" cy="18" r="7" fill={accent} fillOpacity="0.3" stroke={accent} strokeWidth="2.5" />
+                  )}
+                  <circle cx="28" cy="40" r="3.5" fill="#FFFFFF" />
+                </svg>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wide" style={{color: accent}}>
+                  {isWaze ? 'Waze GPS' : 'Google Maps'}
+                </div>
+                <div className="text-xs font-semibold text-[#F4F4F5] truncate">{navStep.instruction}</div>
+                <div className="text-[11px] text-[#9CA3AF] truncate">
+                  {navStep.distance} · Llegada {navStep.eta}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onDismissActive}
+                aria-label="Cerrar ruta"
+                className="p-1 text-[#71717A] hover:text-white shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onNextNavStep}
+                className="flex-1 py-1.5 rounded-xl text-[11px] font-medium text-black flex items-center justify-center gap-1.5"
+                style={{backgroundColor: accent}}
+              >
+                <Navigation className="w-3 h-3" />
+                Siguiente indicación
+              </button>
+              <button
+                type="button"
+                onClick={() => showToast(`Abriendo ${isWaze ? 'Waze' : 'Google Maps'}`)}
+                className="px-3 py-1.5 rounded-xl bg-[#1C1C22] text-[11px] font-medium text-[#F4F4F5]"
+              >
+                Abrir
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      case 'sports':
+        return (
+          <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-[#2B2210] flex items-center justify-center shrink-0">
+                <Trophy className="w-4 h-4 text-[#F59E0B]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F4F4F5] truncate">Real Madrid vs Barça</div>
+                <div className="text-[11px] text-[#F59E0B]">En vivo · 78&apos;</div>
+              </div>
+            </div>
+            <span className="font-mono text-base font-bold text-[#F59E0B] tabular-nums">2 - 1</span>
+          </div>
+        );
+
+      case 'payment':
+        return (
+          <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-full bg-[#162338] flex items-center justify-center shrink-0">
+                <CreditCard className="w-4 h-4 text-[#3B82F6]" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#F4F4F5]">Pago NFC aprobado</div>
+                <div className="text-[11px] text-[#9CA3AF]">Google Wallet · $149.00</div>
+              </div>
+            </div>
+            <Check className="w-4 h-4 text-[#22C55E]" />
+          </div>
+        );
+
+      case 'connectivity':
+        return (
+          <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-full bg-[#162338] flex items-center justify-center shrink-0">
+                <Bluetooth className="w-4 h-4 text-[#60A5FA]" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#F4F4F5]">Ear (2) conectados</div>
+                <div className="text-[11px] text-[#9CA3AF]">Audio Bluetooth · Estuche 92%</div>
+              </div>
+            </div>
+            <span className="font-mono text-sm font-semibold text-[#60A5FA] tabular-nums">84%</span>
+          </div>
+        );
+
+      case 'system': {
+        const meta = getSystemAlertMeta();
+        return (
+          <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-full bg-[#1F1F26] flex items-center justify-center shrink-0">
+                <meta.Icon className="w-4 h-4" style={{color: meta.color}} />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#F4F4F5]">{meta.label}</div>
+                <div className="text-[11px] text-[#9CA3AF]">{meta.sub}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onCycleSystemAlert}
+              className="px-2.5 py-1 rounded-lg bg-[#1F1F26] text-[10px] font-medium text-[#F4F4F5]"
+            >
+              Cambiar
+            </button>
+          </div>
+        );
+      }
+
       case 'whatsapp':
       case 'instagram': {
         const isWa = activity === 'whatsapp';
@@ -220,43 +538,25 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-full bg-[#18181E] border border-[#2A2A32] flex items-center justify-center shrink-0">
-                  {isWa ? (
-                    <MessageCircle className="w-4 h-4 text-[#25D366]" />
-                  ) : (
-                    <Instagram className="w-4 h-4 text-[#E1306C]" />
-                  )}
+                  {isWa ? <MessageCircle className="w-4 h-4 text-[#25D366]" /> : <Instagram className="w-4 h-4 text-[#E1306C]" />}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#F4F4F5] truncate">
-                    {msg.app} · {msg.sender}
-                  </div>
+                  <div className="text-xs font-semibold text-[#F4F4F5] truncate">{msg.app} · {msg.sender}</div>
                   <div className="text-[11px] text-[#9CA3AF] truncate">
                     {hideSensitive ? (
                       <span className="inline-flex items-center gap-1 text-[#A1A1AA]">
-                        <Lock className="w-3 h-3" />
-                        Contenido oculto en bloqueo
+                        <Lock className="w-3 h-3" /> Contenido oculto en bloqueo
                       </span>
-                    ) : (
-                      msg.message
-                    )}
+                    ) : msg.message}
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onDismissActive}
-                aria-label="Cerrar notificación"
-                className="p-1 text-[#71717A] hover:text-white shrink-0"
-              >
+              <button type="button" onClick={onDismissActive} aria-label="Cerrar notificación" className="p-1 text-[#71717A] hover:text-white shrink-0">
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-
             {!hideSensitive && (
-              <form
-                onSubmit={(e) => handleReplySubmit(e, activity)}
-                className="flex items-center gap-1.5"
-              >
+              <form onSubmit={(e) => handleReplySubmit(e, activity)} className="flex items-center gap-1.5">
                 <input
                   type="text"
                   value={replyDraft}
@@ -264,11 +564,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                   placeholder={replySentBanner ? 'Respuesta enviada' : 'Responder rápido...'}
                   className="flex-1 min-w-0 bg-[#141418] border border-[#26262B] rounded-full px-3 py-1.5 text-[11px] text-[#F4F4F5] placeholder:text-[#71717A] focus:outline-none focus:border-[#D71921]"
                 />
-                <button
-                  type="submit"
-                  aria-label="Enviar respuesta"
-                  className="w-7 h-7 rounded-full bg-[#D71921] text-white flex items-center justify-center shrink-0"
-                >
+                <button type="submit" aria-label="Enviar respuesta" className="w-7 h-7 rounded-full bg-[#D71921] text-white flex items-center justify-center shrink-0">
                   <Send className="w-3 h-3" />
                 </button>
               </form>
@@ -285,20 +581,11 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                 <Bell className="w-4 h-4 text-[#F4F4F5]" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-[#F4F4F5] truncate">
-                  {otherAppMsg.app} · {otherAppMsg.sender}
-                </div>
-                <div className="text-[11px] text-[#9CA3AF] truncate">
-                  {hideSensitive ? 'Notificación privada oculta' : otherAppMsg.message}
-                </div>
+                <div className="text-xs font-semibold text-[#F4F4F5] truncate">{otherAppMsg.app} · {otherAppMsg.sender}</div>
+                <div className="text-[11px] text-[#9CA3AF] truncate">{hideSensitive ? 'Notificación privada oculta' : otherAppMsg.message}</div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onDismissActive}
-              aria-label="Descartar"
-              className="p-1.5 rounded-full bg-[#18181E] text-[#9CA3AF] hover:text-white shrink-0"
-            >
+            <button type="button" onClick={onDismissActive} aria-label="Descartar" className="p-1.5 rounded-full bg-[#18181E] text-[#9CA3AF] hover:text-white shrink-0">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -308,102 +595,66 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         return (
           <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#F4F4F5] truncate">
-                {hideSensitive ? 'Llamada entrante' : 'Carl · Móvil'}
-              </div>
-              <div className="text-[11px] font-mono text-[#16A34A] tabular-nums">
-                {callAnswered ? `En curso · ${formatSec(callSeconds)}` : 'Llamando...'}
-              </div>
+              <div className="text-xs font-semibold text-[#F4F4F5] truncate">{hideSensitive ? 'Llamada entrante' : 'Carl · Móvil'}</div>
+              <div className="text-[11px] font-mono text-[#16A34A] tabular-nums">{callAnswered ? `En curso · ${formatSec(callSeconds)}` : 'Llamando...'}</div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {callAnswered ? (
-                <button
-                  type="button"
-                  onClick={onMuteCall}
-                  aria-label="Silenciar"
-                  className={`w-8 h-8 rounded-full flex items-center justify-center ${
-                    callMuted ? 'bg-[#F4F4F5] text-black' : 'bg-[#1F1F26] text-white'
-                  }`}
-                >
+                <button type="button" onClick={onMuteCall} aria-label="Silenciar" className={`w-8 h-8 rounded-full flex items-center justify-center ${callMuted ? 'bg-[#F4F4F5] text-black' : 'bg-[#1F1F26] text-white'}`}>
                   <VolumeX className="w-3.5 h-3.5" />
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={onAnswerCall}
-                  aria-label="Contestar"
-                  className="w-8 h-8 rounded-full bg-[#16A34A] text-white flex items-center justify-center"
-                >
+                <button type="button" onClick={onAnswerCall} aria-label="Contestar" className="w-8 h-8 rounded-full bg-[#16A34A] text-white flex items-center justify-center">
                   <Check className="w-4 h-4" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onEndCall}
-                aria-label="Colgar"
-                className="w-8 h-8 rounded-full bg-[#D71921] text-white flex items-center justify-center"
-              >
+              <button type="button" onClick={onEndCall} aria-label="Colgar" className="w-8 h-8 rounded-full bg-[#D71921] text-white flex items-center justify-center">
                 <PhoneOff className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         );
 
-      case 'music': {
-        const pct = Math.min(100, Math.round((musicElapsed / track.durationSec) * 100));
+      case 'music':
+      case 'youtube': {
+        const isYt = activity === 'youtube';
+        const title = isYt ? video.title : track.title;
+        const subtitle = isYt ? `YouTube · ${video.channel}` : `Spotify · ${track.artist}`;
+        const elapsed = isYt ? videoElapsed : musicElapsed;
+        const duration = isYt ? video.durationSec : track.durationSec;
+        const pct = Math.min(100, Math.round((elapsed / duration) * 100));
+        const accent = isYt ? '#FF0033' : '#1DB954';
+        const startColor = isYt ? video.thumbStart : track.coverStart;
+        const endColor = isYt ? video.thumbEnd : track.coverEnd;
         return (
           <div className="flex flex-col gap-2.5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#18181D] border border-[#2C2C34] flex items-center justify-center shrink-0">
-                  <Disc3
-                    className={`w-4 h-4 text-[#1DB954] ${isPlaying ? 'animate-spin' : ''}`}
-                    style={{animationDuration: '4s'}}
-                  />
+                <div
+                  className={`${isYt ? 'w-12 h-8' : 'w-10 h-10'} rounded-lg border border-white/15 flex items-center justify-center shrink-0`}
+                  style={calibration.showCoverArt ? {background: `linear-gradient(135deg, ${startColor}, ${endColor})`} : {backgroundColor: '#18181D'}}
+                >
+                  {isYt ? <PlaySquare className="w-4 h-4 text-white" /> : <Disc3 className={`w-4 h-4 text-white ${isPlaying ? 'animate-spin' : ''}`} style={{animationDuration: '4s'}} />}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#F4F4F5] truncate">
-                    {track.title}
-                  </div>
-                  <div className="text-[11px] text-[#9CA3AF] truncate">
-                    Spotify · {track.artist}
-                  </div>
+                  <div className="text-xs font-semibold text-[#F4F4F5] truncate">{title}</div>
+                  <div className="text-[11px] text-[#9CA3AF] truncate">{subtitle}</div>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onPrevTrack}
-                  aria-label="Anterior"
-                  className="p-1 text-[#D4D4D8] hover:text-white"
-                >
-                  <SkipBack className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onTogglePlay}
-                  aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-                  className="w-7 h-7 rounded-full bg-[#1DB954] text-black flex items-center justify-center"
-                >
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button type="button" onClick={onPrevTrack} aria-label="Anterior" className="p-1 text-[#D4D4D8] hover:text-white"><SkipBack className="w-3.5 h-3.5" /></button>
+                <button type="button" onClick={onTogglePlay} aria-label={isPlaying ? 'Pausar' : 'Reproducir'} className="w-7 h-7 rounded-full text-white flex items-center justify-center" style={{backgroundColor: accent}}>
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
                 </button>
-                <button
-                  type="button"
-                  onClick={onNextTrack}
-                  aria-label="Siguiente"
-                  className="p-1 text-[#D4D4D8] hover:text-white"
-                >
-                  <SkipForward className="w-3.5 h-3.5" />
-                </button>
+                <button type="button" onClick={onNextTrack} aria-label="Siguiente" className="p-1 text-[#D4D4D8] hover:text-white"><SkipForward className="w-3.5 h-3.5" /></button>
               </div>
             </div>
-
             <div className="flex items-center gap-2 text-[10px] font-mono text-[#9CA3AF] tabular-nums">
-              <span>{formatSec(musicElapsed)}</span>
+              <span>{formatSec(elapsed)}</span>
               <div className="flex-1 h-1 rounded-full bg-[#26262B] overflow-hidden">
-                <div className="h-full bg-[#1DB954]" style={{width: `${pct}%`}} />
+                <div className="h-full transition-all duration-300" style={{width: `${pct}%`, backgroundColor: accent}} />
               </div>
-              <span>{formatSec(track.durationSec)}</span>
+              <span>{formatSec(duration)}</span>
             </div>
           </div>
         );
@@ -416,25 +667,12 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
               <Clock className="w-4 h-4 text-[#D71921]" />
               <div>
                 <div className="text-[11px] text-[#9CA3AF]">Temporizador</div>
-                <div className="font-mono text-lg font-semibold text-[#F4F4F5] tabular-nums leading-none mt-0.5">
-                  {formatSec(timerSeconds)}
-                </div>
+                <div className="font-mono text-lg font-semibold text-[#F4F4F5] tabular-nums leading-none mt-0.5">{formatSec(timerSeconds)}</div>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={onAddMinute}
-                className="px-2.5 py-1 rounded-full bg-[#1C1C22] text-[11px] font-medium text-[#F4F4F5]"
-              >
-                +1m
-              </button>
-              <button
-                type="button"
-                onClick={onToggleTimer}
-                className="w-8 h-8 rounded-full bg-[#D71921] text-white flex items-center justify-center"
-                aria-label={timerRunning ? 'Pausar' : 'Reanudar'}
-              >
+              <button type="button" onClick={onAddMinute} className="px-2.5 py-1 rounded-full bg-[#1C1C22] text-[11px] font-medium text-[#F4F4F5]">+1m</button>
+              <button type="button" onClick={onToggleTimer} className="w-8 h-8 rounded-full bg-[#D71921] text-white flex items-center justify-center" aria-label={timerRunning ? 'Pausar' : 'Reanudar'}>
                 {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
               </button>
             </div>
@@ -448,25 +686,18 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
               <BatteryCharging className="w-5 h-5 text-[#16A34A]" />
               <div>
                 <div className="text-xs font-semibold text-[#F4F4F5]">Carga rápida Nothing</div>
-                <div className="text-[11px] text-[#9CA3AF] tabular-nums">
-                  {batteryPct}% · 14 min restantes
-                </div>
+                <div className="text-[11px] text-[#9CA3AF] tabular-nums">{batteryPct}% · 14 min restantes</div>
               </div>
             </div>
-            <span className="font-mono text-sm font-semibold text-[#16A34A] tabular-nums">
-              {batteryPct}%
-            </span>
+            <span className="font-mono text-sm font-semibold text-[#16A34A] tabular-nums">{batteryPct}%</span>
           </div>
         );
 
       default:
         return (
           <div className="flex items-center justify-between text-xs text-[#9CA3AF]">
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#16A34A]" />
-              Nothing Notch · Offline seguro
-            </span>
-            <span className="font-mono text-[11px] text-[#D71921]">NP3</span>
+            <span className="inline-flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-[#16A34A]" /> Nothing Notch · Offline seguro</span>
+            <span className="font-mono text-[11px] text-[#D71921]">v1.0.5</span>
           </div>
         );
     }
@@ -477,10 +708,10 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#26262B] pb-4">
         <div>
           <h2 className="text-lg font-semibold text-[#F4F4F5] tracking-tight">
-            Nothing Phone (3) · Vista segura
+            Nothing Phone (3) · Vista interactiva
           </h2>
           <p className="text-xs text-[#9CA3AF] mt-0.5">
-            Observa cómo la hora (15:00) y la batería (86%) permanecen siempre libres y legibles
+            {gestureToast ?? 'Mantén presionado para expandir, arrastra lateralmente para ocultar o toca la burbuja secundaria'}
           </p>
         </div>
 
@@ -489,7 +720,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
             [
               {id: 'homescreen', label: 'Inicio'},
               {id: 'lockscreen', label: 'Bloqueo'},
-              {id: 'maps', label: 'Mapas'},
+              {id: 'maps', label: 'Mapa'},
               {id: 'apps', label: 'Apps'},
             ] as const
           ).map((tab) => (
@@ -498,9 +729,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
               type="button"
               onClick={() => onChangeBackdrop(tab.id)}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                backdrop === tab.id
-                  ? 'bg-[#D71921] text-white'
-                  : 'text-[#9CA3AF] hover:text-[#F4F4F5]'
+                backdrop === tab.id ? 'bg-[#D71921] text-white' : 'text-[#9CA3AF] hover:text-[#F4F4F5]'
               }`}
             >
               {tab.label}
@@ -517,34 +746,44 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
           className="relative w-full max-w-[336px] aspect-[9/19.2] rounded-[44px] bg-[#09090B] border-2 border-[#2E2E36] p-2.5 shadow-2xl overflow-hidden select-none"
         >
           <div className="relative w-full h-full rounded-[34px] bg-[#0E0E12] border border-[#1E1E24] overflow-hidden flex flex-col">
-            {/* BARRA DE ESTADO PROTEGIDA: Hora izquierda | Zona Notch centro | Señal+Batería derecha */}
-            <div className="relative z-20 px-4 pt-2 h-10 grid grid-cols-[58px_1fr_58px] items-center">
-              <span className="font-mono text-[11px] font-medium text-[#F4F4F5] tabular-nums">
-                15:00
-              </span>
+            <div className="relative z-20 px-4 pt-2 h-10 grid grid-cols-[54px_1fr_54px] items-center">
+              <span className="font-mono text-[11px] font-medium text-[#F4F4F5] tabular-nums">15:00</span>
 
               <div className="flex items-center justify-center gap-1">
-                {/* Notch compacto centrado en la cámara frontal (nunca invade izq/der) */}
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleExpand();
-                  }}
+                  onPointerDown={handleNotchPointerDown}
+                  onPointerUp={handleNotchPointerUp}
+                  onClick={(e) => e.stopPropagation()}
                   aria-label="Notch Nothing interactivo"
-                  style={{width: `${safeCompactWidth}px`}}
-                  className="h-7 rounded-full bg-[#000000] border border-[#2A2A32] px-2.5 flex items-center justify-between transition-all duration-150 hover:border-[#3E3E48] shrink-0"
+                  style={{
+                    width: `${safeCompactWidth}px`,
+                    transform: `translate(${calibration.horizontalOffset}px, ${calibration.verticalOffset}px)`,
+                    transitionTimingFunction: calibration.bouncyAnimation
+                      ? 'cubic-bezier(0.34, 1.56, 0.64, 1)'
+                      : 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                  className={`h-7 rounded-full bg-[#000000] px-2 flex items-center justify-between transition-all duration-300 shrink-0 cursor-pointer ${
+                    calibration.showBorder ? 'border border-[#2A2A32] hover:border-[#3E3E48]' : 'border border-transparent'
+                  }`}
                 >
-                  <span className="flex items-center min-w-[14px]">
-                    {renderCompactLeft()}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="w-3 h-3 rounded-full bg-[#09090D] border border-[#22222A] shrink-0"
-                  />
-                  <span className="flex items-center justify-end min-w-[14px]">
-                    {renderCompactRight()}
-                  </span>
+                  {swipedHidden ? (
+                    <span className="w-full flex items-center justify-center">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#D71921]" />
+                    </span>
+                  ) : (
+                    <>
+                      <span className="flex items-center min-w-[14px]">{renderCompactLeft()}</span>
+                      <span
+                        aria-hidden="true"
+                        style={{width: `${Math.min(Math.max(calibration.cameraGap, 14), 38)}px`}}
+                        className="h-3 flex items-center justify-center shrink-0"
+                      >
+                        <span className="w-3 h-3 rounded-full bg-[#09090D] border border-[#22222A]" />
+                      </span>
+                      <span className="flex items-center justify-end min-w-[14px]">{renderCompactRight()}</span>
+                    </>
+                  )}
                 </button>
 
                 {hasSplit && secondaryActivity && (
@@ -552,20 +791,17 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onSelectActivity(secondaryActivity);
+                      onSwapSecondary();
                     }}
-                    title="Cambiar a actividad secundaria"
-                    className="w-7 h-7 rounded-full bg-[#000000] border border-[#2A2A32] flex items-center justify-center shrink-0"
+                    title="Intercambiar con actividad secundaria"
+                    className="w-7 h-7 rounded-full bg-[#000000] border border-[#2A2A32] hover:border-[#D71921] flex items-center justify-center shrink-0 transition-colors"
                   >
-                    {secondaryActivity === 'timer' && (
-                      <Clock className="w-3 h-3 text-[#D71921]" />
-                    )}
-                    {secondaryActivity === 'music' && (
-                      <Disc3 className="w-3 h-3 text-[#1DB954]" />
-                    )}
-                    {secondaryActivity === 'charging' && (
-                      <BatteryCharging className="w-3 h-3 text-[#16A34A]" />
-                    )}
+                    {secondaryActivity === 'timer' && <Clock className="w-3 h-3 text-[#D71921]" />}
+                    {secondaryActivity === 'music' && <Disc3 className="w-3 h-3 text-[#1DB954]" />}
+                    {secondaryActivity === 'youtube' && <PlaySquare className="w-3 h-3 text-[#FF0033]" />}
+                    {secondaryActivity === 'maps' && <Navigation className="w-3 h-3 text-[#4ADE80]" />}
+                    {secondaryActivity === 'waze' && <Navigation className="w-3 h-3 text-[#33CCFF]" />}
+                    {secondaryActivity === 'charging' && <BatteryCharging className="w-3 h-3 text-[#16A34A]" />}
                   </button>
                 )}
               </div>
@@ -575,8 +811,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
               </span>
             </div>
 
-            {/* CÁPSULA EXPANDIDA: Se despliega DEBAJO de la hora y batería sin taparlas jamás */}
-            {expanded && (
+            {expanded && !swipedHidden && (
               <div
                 onClick={(e) => e.stopPropagation()}
                 className="absolute left-3 right-3 top-[46px] z-30 rounded-[24px] bg-[#000000] border border-[#2E2E36] p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.85)] transition-all duration-150"
@@ -585,30 +820,62 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
               </div>
             )}
 
-            {/* Pantalla Nothing OS debajo */}
             <div className="flex-1 px-4 pt-4 pb-4 flex flex-col justify-between">
-              {backdrop === 'homescreen' && (
+              {(backdrop === 'maps' || isNav) && (
+                <div className="flex-1 rounded-2xl bg-[#0D1724] border border-[#22344D] p-4 flex flex-col justify-between relative overflow-hidden">
+                  <svg viewBox="0 0 260 320" className="absolute inset-0 w-full h-full opacity-55">
+                    <path d="M0 70 L260 70 M0 160 L260 160 M0 250 L260 250 M80 0 L80 320 M180 0 L180 320" stroke="#334155" strokeWidth="1" />
+                    <path
+                      d="M120 300 L120 160 L215 160 L215 65"
+                      fill="none"
+                      stroke={activity === 'waze' ? '#33CCFF' : '#4ADE80'}
+                      strokeWidth="5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx="120" cy="292" r="7" fill="#FFFFFF" />
+                    <circle cx="215" cy="65" r="7" fill={activity === 'waze' ? '#33CCFF' : '#4ADE80'} />
+                  </svg>
+                  <div className="relative z-10 flex items-center justify-between text-[11px] font-medium text-[#E2E8F0]">
+                    <span>{activity === 'waze' ? 'Waze · Seguimiento GPS' : 'Google Maps · Seguimiento GPS'}</span>
+                    <span className="font-mono">{navStep.eta}</span>
+                  </div>
+                  <div className="relative z-10 rounded-xl bg-[#0B0B0D]/90 border border-[#26262B] p-3">
+                    <div className="text-xs font-semibold text-[#F4F4F5]">{navStep.instruction}</div>
+                    <div className="text-[11px] text-[#9CA3AF] mt-0.5">{navStep.street} · {navStep.distance}</div>
+                  </div>
+                </div>
+              )}
+
+              {backdrop === 'homescreen' && !isNav && (
                 <>
                   <div className="grid grid-cols-2 gap-3 pt-2">
-                    <div className="rounded-2xl bg-[#16161B] border border-[#26262B] p-3.5 flex flex-col justify-between aspect-square">
-                      <span className="text-[11px] text-[#9CA3AF]">Nothing OS</span>
-                      <span className="font-display text-3xl font-semibold text-[#F4F4F5] tabular-nums">
-                        21°
-                      </span>
-                      <span className="text-[11px] text-[#71717A]">Despejado</span>
-                    </div>
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onSelectActivity('whatsapp');
+                        onSelectActivity('maps');
                       }}
-                      className="rounded-2xl bg-[#16161B] border border-[#26262B] hover:border-[#25D366] p-3.5 flex flex-col justify-between aspect-square text-left transition-colors"
+                      className="rounded-2xl bg-[#111C2A] border border-[#22344D] hover:border-[#4ADE80] p-3.5 flex flex-col justify-between aspect-square text-left transition-colors"
                     >
-                      <MessageCircle className="w-5 h-5 text-[#25D366]" />
+                      <Navigation className="w-5 h-5 text-[#4ADE80]" />
                       <div>
-                        <div className="text-xs font-medium text-[#F4F4F5]">WhatsApp</div>
-                        <div className="text-[10px] text-[#9CA3AF]">Probar mensaje</div>
+                        <div className="text-xs font-medium text-[#F4F4F5]">Maps GPS</div>
+                        <div className="text-[10px] text-[#9CA3AF]">{navStep.eta} · {navStep.distance}</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectActivity('waze');
+                      }}
+                      className="rounded-2xl bg-[#10202D] border border-[#213B4D] hover:border-[#33CCFF] p-3.5 flex flex-col justify-between aspect-square text-left transition-colors"
+                    >
+                      <Navigation className="w-5 h-5 text-[#33CCFF]" />
+                      <div>
+                        <div className="text-xs font-medium text-[#F4F4F5]">Waze GPS</div>
+                        <div className="text-[10px] text-[#9CA3AF]">Tráfico en vivo</div>
                       </div>
                     </button>
                   </div>
@@ -616,10 +883,10 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                   <div className="grid grid-cols-4 gap-3 py-2">
                     {(
                       [
-                        {id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle},
-                        {id: 'instagram', label: 'Instagram', icon: Instagram},
-                        {id: 'call', label: 'Llamada', icon: Phone},
                         {id: 'music', label: 'Spotify', icon: Disc3},
+                        {id: 'youtube', label: 'YouTube', icon: PlaySquare},
+                        {id: 'sports', label: 'Deportes', icon: Trophy},
+                        {id: 'payment', label: 'Pago NFC', icon: CreditCard},
                       ] as const
                     ).map((app) => (
                       <button
@@ -634,56 +901,34 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                         <div className="w-12 h-12 rounded-2xl bg-[#18181E] border border-[#26262B] group-hover:border-[#D71921] flex items-center justify-center transition-colors">
                           <app.icon className="w-5 h-5 text-[#E4E4E7]" />
                         </div>
-                        <span className="text-[10px] text-[#9CA3AF] truncate max-w-full">
-                          {app.label}
-                        </span>
+                        <span className="text-[10px] text-[#9CA3AF] truncate max-w-full">{app.label}</span>
                       </button>
                     ))}
                   </div>
                 </>
               )}
 
-              {backdrop === 'lockscreen' && (
+              {backdrop === 'lockscreen' && !isNav && (
                 <div className="flex-1 flex flex-col items-center justify-between py-6">
                   <div className="text-center">
                     <div className="text-xs text-[#9CA3AF]">Pantalla bloqueada</div>
-                    <div className="font-display text-6xl font-semibold text-[#F4F4F5] tabular-nums tracking-tight mt-1">
-                      15:00
-                    </div>
+                    <div className="font-display text-6xl font-semibold text-[#F4F4F5] tabular-nums tracking-tight mt-1">15:00</div>
                   </div>
                   <div className="w-full rounded-2xl bg-[#16161B] border border-[#26262B] p-3 text-center text-[11px] text-[#9CA3AF]">
-                    {calibration.hideOnLockScreen
-                      ? 'Privacidad activa: los mensajes se ocultan en bloqueo'
-                      : 'Vista previa de mensajes visible en bloqueo'}
+                    {calibration.hideOnLockScreen ? 'Privacidad activa: mensajes ocultos en bloqueo' : 'Vista previa de mensajes visible en bloqueo'}
                   </div>
                 </div>
               )}
 
-              {backdrop === 'maps' && (
-                <div className="flex-1 rounded-2xl bg-[#121216] border border-[#26262B] p-4 flex flex-col justify-between">
-                  <div className="text-xs font-medium text-[#D4D4D8]">
-                    App en pantalla completa · Sin interferencias con la barra superior
-                  </div>
-                  <div className="rounded-xl bg-[#0B0B0D] border border-[#26262B] p-3 flex items-center justify-between">
-                    <div>
-                      <div className="text-xs font-semibold text-[#F4F4F5]">Centro · 12 min</div>
-                      <div className="text-[11px] text-[#9CA3AF]">Notch ligero flotando arriba</div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {backdrop === 'apps' && (
+              {backdrop === 'apps' && !isNav && (
                 <div className="flex-1 flex flex-col gap-2 pt-1">
-                  <div className="text-xs font-medium text-[#9CA3AF]">
-                    Todas las apps conectadas
-                  </div>
+                  <div className="text-xs font-medium text-[#9CA3AF]">Actividades disponibles</div>
                   {(
                     [
-                      {id: 'whatsapp', title: 'WhatsApp', desc: whatsappMsg.sender},
-                      {id: 'instagram', title: 'Instagram', desc: instagramMsg.sender},
-                      {id: 'other_app', title: otherAppMsg.app, desc: otherAppMsg.sender},
-                      {id: 'call', title: 'Teléfono', desc: 'Llamada entrante'},
+                      {id: 'maps', title: 'Google Maps', desc: navStep.instruction},
+                      {id: 'waze', title: 'Waze', desc: `Llegada ${navStep.eta} · ${navStep.distance}`},
+                      {id: 'sports', title: 'Marcadores en vivo', desc: 'Real Madrid 2 - 1 Barça'},
+                      {id: 'connectivity', title: 'Audífonos BT', desc: 'Batería al 84%'},
                     ] as const
                   ).map((row) => (
                     <button
@@ -694,9 +939,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                         onSelectActivity(row.id);
                       }}
                       className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors ${
-                        activity === row.id
-                          ? 'bg-[#1A1A20] border-[#D71921]'
-                          : 'bg-[#16161B] border-[#26262B] hover:border-[#3A3A44]'
+                        activity === row.id ? 'bg-[#1A1A20] border-[#D71921]' : 'bg-[#16161B] border-[#26262B] hover:border-[#3A3A44]'
                       }`}
                     >
                       <div className="text-xs font-medium text-[#F4F4F5]">{row.title}</div>
@@ -714,7 +957,7 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         </div>
 
         <span className="text-xs text-[#9CA3AF]">
-          Nothing Phone (3) · Toca el notch para expandir o fuera para cerrar
+          Nothing Phone (3) · Sin Glyph · Sin permiso de Internet
         </span>
       </div>
     </div>
