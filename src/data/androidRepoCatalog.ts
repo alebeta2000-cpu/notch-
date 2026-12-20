@@ -34,6 +34,7 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"
@@ -70,7 +71,7 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/model/IslandState.kt',
       language: 'kotlin',
-      summary: 'Estados v1.0.5: Spotify, YouTube, Maps/Waze GPS, Deportes, Pagos, Privacidad y Multitarea',
+      summary: 'Estados v1.1.0: Barra predeterminada, IA Siri, Clima, Gaming HUD, Telegram/Messenger, Portapapeles, Wallet y Pop-up',
       content: `package com.nothing.phone3.glyph.model
 
 import android.graphics.Bitmap
@@ -117,7 +118,7 @@ class IslandPrefs(context: android.content.Context)
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/IslandNotificationListener.kt',
       language: 'kotlin',
-      summary: 'MediaController.Callback para YouTube y Spotify con portada, deduplicación y fallback sin trabas',
+      summary: 'v1.1.0: RemoteInput (respuesta real WhatsApp/TG), seekTo, pop-up freeform, Wallet QR, IA, Clima y batería L/R/Estuche',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.KeyguardManager
@@ -191,7 +192,7 @@ class IslandNotificationListener : NotificationListenerService() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/service/NothingIslandOverlayService.kt',
       language: 'kotlin',
-      summary: 'Notch centrado sobre DisplayCutout dentro de la barra de estado (Android 14/15)',
+      summary: 'v1.1.0: Barra predeterminada (hora/Wi-Fi/BT/W), onda IA estilo Siri, FPS/RAM/Temp, scrubber y Edge LED',
       content: `package com.nothing.phone3.glyph.service
 
 import android.app.Service
@@ -244,7 +245,7 @@ class NothingIslandOverlayService : Service() {
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/MainActivity.kt',
       language: 'kotlin',
-      summary: 'Permisos, ajuste vertical/altura en vivo y privacidad en bloqueo',
+      summary: 'v1.1.0: 4 pestañas limpias (Inicio, Barra predeterminada, Ajustes, Apps) + permisos y portapapeles',
       content: `package com.nothing.phone3.glyph
 
 import android.os.Bundle
@@ -267,7 +268,7 @@ class MainActivity : ComponentActivity() {
     {
       path: 'android/app/build.gradle.kts',
       language: 'gradle',
-      summary: 'Jetpack Compose + Lifecycle Compose v1.0.6 (SDK 35)',
+      summary: 'Jetpack Compose + Lifecycle Compose v1.1.0 + icono adaptativo (SDK 35)',
       content: `plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -281,8 +282,8 @@ android {
         applicationId = "com.nothing.phone3.glyph"
         minSdk = 34
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 10
+        versionName = "1.1.0"
     }
 }
 `,

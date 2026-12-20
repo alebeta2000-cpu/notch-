@@ -12,8 +12,8 @@ android {
         applicationId = "com.nothing.phone3.glyph"
         minSdk = 34
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 10
+        versionName = "1.1.0"
     }
 
     signingConfigs {

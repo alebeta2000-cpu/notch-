@@ -83,7 +83,7 @@ const DEFAULT_CALIBRATION: IslandCalibration = {
   enableGestures: true,
   touchSafeMode: true,
   cleanStatusBarPreview: false,
-  hideOnLockScreen: true,
+  hideOnLockScreen: false,
   allowAllApps: true,
   enabledApps: {
     whatsapp: true,

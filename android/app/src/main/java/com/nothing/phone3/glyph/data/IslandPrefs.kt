@@ -5,8 +5,8 @@ import android.content.SharedPreferences
 import com.nothing.phone3.glyph.model.IslandSettings
 
 /**
- * Guarda de forma persistente los ajustes visuales, gestos y filtros de apps del notch
- * únicamente en el dispositivo (SharedPreferences local, sin red).
+ * Guarda de forma persistente los ajustes visuales, barra predeterminada, gestos,
+ * filtros por app y funciones Android avanzadas únicamente en el dispositivo (sin red).
  */
 class IslandPrefs(context: Context) {
 
@@ -17,7 +17,7 @@ class IslandPrefs(context: Context) {
         verticalOffsetDp = prefs.getInt("verticalOffsetDp", 0),
         horizontalOffsetDp = prefs.getInt("horizontalOffsetDp", 0),
         idleWidthDp = prefs.getInt("idleWidthDp", 38),
-        compactWidthDp = prefs.getInt("compactWidthDp", 156),
+        compactWidthDp = prefs.getInt("compactWidthDp", 158),
         compactHeightDp = prefs.getInt("compactHeightDp", 30),
         cameraGapDp = prefs.getInt("cameraGapDp", 34),
         expandedCornerDp = prefs.getInt("expandedCornerDp", 26),
@@ -25,20 +25,34 @@ class IslandPrefs(context: Context) {
         showBorder = prefs.getBoolean("showBorder", true),
         showCoverArt = prefs.getBoolean("showCoverArt", true),
         bouncyAnimation = prefs.getBoolean("bouncyAnimation", true),
+        enableEdgeLed = prefs.getBoolean("enableEdgeLed", true),
+        enableMaterialYou = prefs.getBoolean("enableMaterialYou", false),
+        enableDefaultNotifBar = prefs.getBoolean("enableDefaultNotifBar", true),
+        enableQuickReply = prefs.getBoolean("enableQuickReply", true),
+        enablePopupWindow = prefs.getBoolean("enablePopupWindow", true),
+        enableClipboardShelf = prefs.getBoolean("enableClipboardShelf", true),
+        enableGamingHud = prefs.getBoolean("enableGamingHud", true),
+        doubleTapAction = prefs.getString("doubleTapAction", "torch") ?: "torch",
+        swipeLeftAction = prefs.getString("swipeLeftAction", "hide") ?: "hide",
         allowSpotify = prefs.getBoolean("allowSpotify", true),
         allowYouTube = prefs.getBoolean("allowYouTube", true),
         allowWhatsApp = prefs.getBoolean("allowWhatsApp", true),
+        allowTelegram = prefs.getBoolean("allowTelegram", true),
+        allowMessenger = prefs.getBoolean("allowMessenger", true),
         allowInstagram = prefs.getBoolean("allowInstagram", true),
         allowCalls = prefs.getBoolean("allowCalls", true),
         allowNavigation = prefs.getBoolean("allowNavigation", true),
+        allowDelivery = prefs.getBoolean("allowDelivery", true),
         allowSports = prefs.getBoolean("allowSports", true),
+        allowAI = prefs.getBoolean("allowAI", true),
+        allowWeather = prefs.getBoolean("allowWeather", true),
         allowSystemAlerts = prefs.getBoolean("allowSystemAlerts", true),
         allowPrivacyDots = prefs.getBoolean("allowPrivacyDots", true),
         allowSplitIsland = prefs.getBoolean("allowSplitIsland", true),
         allowGestures = prefs.getBoolean("allowGestures", true),
         touchSafeMode = prefs.getBoolean("touchSafeMode", true),
         allowOtherApps = prefs.getBoolean("allowOtherApps", true),
-        hideContentOnLockScreen = prefs.getBoolean("hideContentOnLockScreen", true)
+        hideContentOnLockScreen = prefs.getBoolean("hideContentOnLockScreen", false)
     )
 
     fun save(settings: IslandSettings) {
@@ -54,13 +68,27 @@ class IslandPrefs(context: Context) {
             .putBoolean("showBorder", settings.showBorder)
             .putBoolean("showCoverArt", settings.showCoverArt)
             .putBoolean("bouncyAnimation", settings.bouncyAnimation)
+            .putBoolean("enableEdgeLed", settings.enableEdgeLed)
+            .putBoolean("enableMaterialYou", settings.enableMaterialYou)
+            .putBoolean("enableDefaultNotifBar", settings.enableDefaultNotifBar)
+            .putBoolean("enableQuickReply", settings.enableQuickReply)
+            .putBoolean("enablePopupWindow", settings.enablePopupWindow)
+            .putBoolean("enableClipboardShelf", settings.enableClipboardShelf)
+            .putBoolean("enableGamingHud", settings.enableGamingHud)
+            .putString("doubleTapAction", settings.doubleTapAction)
+            .putString("swipeLeftAction", settings.swipeLeftAction)
             .putBoolean("allowSpotify", settings.allowSpotify)
             .putBoolean("allowYouTube", settings.allowYouTube)
             .putBoolean("allowWhatsApp", settings.allowWhatsApp)
+            .putBoolean("allowTelegram", settings.allowTelegram)
+            .putBoolean("allowMessenger", settings.allowMessenger)
             .putBoolean("allowInstagram", settings.allowInstagram)
             .putBoolean("allowCalls", settings.allowCalls)
             .putBoolean("allowNavigation", settings.allowNavigation)
+            .putBoolean("allowDelivery", settings.allowDelivery)
             .putBoolean("allowSports", settings.allowSports)
+            .putBoolean("allowAI", settings.allowAI)
+            .putBoolean("allowWeather", settings.allowWeather)
             .putBoolean("allowSystemAlerts", settings.allowSystemAlerts)
             .putBoolean("allowPrivacyDots", settings.allowPrivacyDots)
             .putBoolean("allowSplitIsland", settings.allowSplitIsland)

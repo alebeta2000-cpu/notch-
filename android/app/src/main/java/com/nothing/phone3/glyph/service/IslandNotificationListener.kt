@@ -1,8 +1,12 @@
 package com.nothing.phone3.glyph.service
 
+import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.PendingIntent
+import android.app.RemoteInput
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,6 +14,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
@@ -21,9 +26,11 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.nothing.phone3.glyph.data.IslandPrefs
@@ -43,14 +50,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Núcleo de Nothing Notch v1.0.5 (100% offline, sin INTERNET ni Glyph):
+ * Núcleo de Nothing Notch v1.0.8 (100% offline, sin INTERNET ni Glyph):
+ * - Cero trabas: decodificación asíncrona de portadas/avatares y caché de nombres de app.
+ * - WhatsApp y todas las apps primero: soporte completo para MessagingStyle, BigText y TextLines.
  * - Spotify, YouTube y YouTube Music con portada, ecualizador y progreso real (MediaController.Callback).
  * - Google Maps, Waze, Uber, DiDi y entregas con indicaciones giro a giro, distancia y ETA.
  * - Marcadores deportivos, pagos/NFC, conectividad/auriculares y alertas del sistema.
  * - Multitarea dividida (cápsula principal + burbuja circular secundaria intercambiable).
- * - Gestos: un toque abre la app, mantener presionado expande, deslizar oculta/restaura.
  */
 class IslandNotificationListener : NotificationListenerService() {
 
@@ -60,6 +69,8 @@ class IslandNotificationListener : NotificationListenerService() {
 
         private val mainHandler = Handler(Looper.getMainLooper())
         private val listenerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        private val appLabelCache = ConcurrentHashMap<String, String>()
 
         private var prefsInitialized = false
         private var autoHideJob: Job? = null
@@ -72,6 +83,8 @@ class IslandNotificationListener : NotificationListenerService() {
         private var timerActionPendingIntent: PendingIntent? = null
         private var timerContentIntent: PendingIntent? = null
         private var navContentIntent: PendingIntent? = null
+        private var quickReplyAction: Notification.Action? = null
+        private var quickReplyRemoteInput: RemoteInput? = null
 
         private var lastNotifKey: String = ""
         private var lastNotifTimeMs: Long = 0L
@@ -84,6 +97,10 @@ class IslandNotificationListener : NotificationListenerService() {
         private val ETA_REGEX = Regex("""\b(?:\d{1,2}\s?(?:min|h|hr)|(?:[01]?\d|2[0-3]):[0-5]\d)\b""", RegexOption.IGNORE_CASE)
         private val TIMER_REGEX = Regex("""\b(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\b""")
         private val SCORE_REGEX = Regex("""\b(\d{1,2})\s*[-–:]\s*(\d{1,2})\b""")
+        private val TEMP_REGEX = Regex("""(-?\d{1,2})\s*°\s*[CF]?""")
+        private val BT_LEFT_REGEX = Regex("""(?:L|Izq\.?|Left)\s*:?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
+        private val BT_RIGHT_REGEX = Regex("""(?:R|Der\.?|Right)\s*:?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
+        private val BT_CASE_REGEX = Regex("""(?:Case|Estuche|Caja)\s*:?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE)
 
         private val BLOCKED_PACKAGES = setOf(
             "android",
@@ -108,11 +125,25 @@ class IslandNotificationListener : NotificationListenerService() {
         private val NAV_PACKAGES = setOf(
             "com.google.android.apps.maps",
             "com.waze",
+            "com.cabify.rider"
+        )
+
+        private val DELIVERY_PACKAGES = setOf(
             "com.ubercab",
             "com.ubercab.eats",
             "com.didiglobal.passenger",
+            "com.didiglobal.food",
             "com.grability.rappi",
-            "com.cabify.rider"
+            "com.mercadolibre"
+        )
+
+        private val AI_KEYWORDS = setOf(
+            "openai.chatgpt", "anthropic.claude", "google.android.apps.bard",
+            "perplexity", "microsoft.copilot", "gemini"
+        )
+
+        private val WEATHER_KEYWORDS = setOf(
+            "weather", "clima", "accuweather", "weatherchannel", "breezy"
         )
 
         private val SPORTS_KEYWORDS = setOf(
@@ -126,6 +157,19 @@ class IslandNotificationListener : NotificationListenerService() {
         private val CONNECTIVITY_KEYWORDS = setOf(
             "bluetooth", "nearby", "quickshare", "airdrop", "cast", "earbuds", "nothing.smartcenter"
         )
+
+        fun isNotificationListenerEnabled(context: Context): Boolean {
+            return try {
+                val flat = Settings.Secure.getString(
+                    context.contentResolver,
+                    "enabled_notification_listeners"
+                ) ?: return false
+                val target = ComponentName(context, IslandNotificationListener::class.java).flattenToString()
+                flat.split(':').any { it.equals(target, ignoreCase = true) || it.contains(context.packageName) }
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         fun initSettings(context: Context) {
             if (prefsInitialized) return
@@ -277,6 +321,157 @@ class IslandNotificationListener : NotificationListenerService() {
                         eventSeq = state.eventSeq + 1L
                     )
                 }
+            }
+        }
+
+        fun openActiveAppInPopup(context: Context): Boolean {
+            val state = _islandState.value
+            if (state.packageName.isNotBlank()) {
+                val launch = context.packageManager.getLaunchIntentForPackage(state.packageName)
+                if (launch != null) {
+                    val dm = context.resources.displayMetrics
+                    val left = (dm.widthPixels * 0.08f).toInt()
+                    val top = (dm.heightPixels * 0.14f).toInt()
+                    val right = (dm.widthPixels * 0.92f).toInt()
+                    val bottom = (dm.heightPixels * 0.62f).toInt()
+                    val opts = ActivityOptions.makeBasic()
+                    try {
+                        opts.setLaunchBounds(Rect(left, top, right, bottom))
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                        context.startActivity(launch, opts.toBundle())
+                        return true
+                    } catch (_: Exception) {
+                        // Fallback a apertura normal si el ROM restringe ventanas freeform
+                    }
+                }
+            }
+            return openActiveApp(context)
+        }
+
+        fun openWalletOrQr(context: Context): Boolean {
+            val walletPackages = listOf(
+                "com.google.android.apps.walletnfcrel",
+                "com.google.android.apps.nbu.paisa.user",
+                "com.mercadopago.wallet"
+            )
+            for (pkg in walletPackages) {
+                val launch = context.packageManager.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        context.startActivity(launch)
+                        return true
+                    } catch (_: Exception) {
+                        // Probar siguiente
+                    }
+                }
+            }
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.QR_WALLET,
+                    appLabel = "Wallet / QR",
+                    title = "Pago rápido / Tarjeta QR",
+                    subtitle = "Abre tu app de pagos o transporte",
+                    isExpanded = true,
+                    isSwipedHidden = false,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+            return false
+        }
+
+        fun sendQuickReply(context: Context, replyText: String): Boolean {
+            val clean = replyText.trim()
+            if (clean.isEmpty()) return false
+            val action = quickReplyAction
+            val input = quickReplyRemoteInput
+            if (action != null && input != null) {
+                return try {
+                    val fillIntent = Intent()
+                    val bundle = Bundle().apply {
+                        putCharSequence(input.resultKey, clean)
+                    }
+                    RemoteInput.addResultsToIntent(arrayOf(input), fillIntent, bundle)
+                    action.actionIntent.send(context, 0, fillIntent)
+                    _islandState.update {
+                        it.copy(
+                            subtitle = "Tú: $clean",
+                            hasQuickReply = false,
+                            isExpanded = false
+                        )
+                    }
+                    scheduleAutoHide(2400L)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            // Vista previa de prueba cuando no hay PendingIntent real
+            _islandState.update {
+                it.copy(
+                    subtitle = "Tú: $clean",
+                    isExpanded = false
+                )
+            }
+            scheduleAutoHide(2400L)
+            return true
+        }
+
+        fun addClipboardItem(text: String) {
+            val clean = text.trim()
+            if (clean.isEmpty()) return
+            _islandState.update { state ->
+                val updated = (listOf(clean) + state.clipboardHistory.filterNot { it == clean }).take(5)
+                state.copy(clipboardHistory = updated)
+            }
+        }
+
+        fun pinToShelf(text: String) {
+            val clean = text.trim()
+            if (clean.isEmpty()) return
+            _islandState.update { state ->
+                val updated = (listOf(clean) + state.shelfItems.filterNot { it == clean }).take(6)
+                state.copy(shelfItems = updated)
+            }
+        }
+
+        fun removeFromShelf(index: Int) {
+            _islandState.update { state ->
+                if (index !in state.shelfItems.indices) state
+                else state.copy(shelfItems = state.shelfItems.filterIndexed { i, _ -> i != index })
+            }
+        }
+
+        fun clearClipboardHistory() {
+            _islandState.update { it.copy(clipboardHistory = emptyList()) }
+        }
+
+        fun copyTextToClipboard(context: Context, text: String) {
+            try {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Nothing Notch", text))
+            } catch (_: Exception) {
+                // Ignorar
+            }
+        }
+
+        fun seekMediaTo(positionMs: Long) {
+            val clamped = positionMs.coerceAtLeast(0L)
+            try {
+                activeMediaController?.transportControls?.seekTo(clamped)
+            } catch (_: Exception) {
+                // Ignorar
+            }
+            val now = SystemClock.elapsedRealtime()
+            activeMediaSnapshot = activeMediaSnapshot?.copy(
+                positionMs = clamped,
+                lastUpdateRealtimeMs = now
+            )
+            _islandState.update {
+                it.copy(
+                    mediaPositionMs = clamped,
+                    mediaUpdateRealtimeMs = now
+                )
             }
         }
 
@@ -555,13 +750,21 @@ class IslandNotificationListener : NotificationListenerService() {
         fun isLiveBackgroundType(type: IslandActivityType): Boolean =
             isMediaType(type) ||
                 type == IslandActivityType.NAVIGATION ||
+                type == IslandActivityType.DELIVERY ||
                 type == IslandActivityType.TIMER ||
+                type == IslandActivityType.RECORDER ||
+                type == IslandActivityType.HOTSPOT ||
                 type == IslandActivityType.CALL ||
-                type == IslandActivityType.SPORTS
+                type == IslandActivityType.SPORTS ||
+                type == IslandActivityType.AI_ASSISTANT ||
+                type == IslandActivityType.GAMING
 
         fun isTransientType(type: IslandActivityType): Boolean =
             type == IslandActivityType.WHATSAPP ||
+                type == IslandActivityType.TELEGRAM ||
+                type == IslandActivityType.MESSENGER ||
                 type == IslandActivityType.INSTAGRAM ||
+                type == IslandActivityType.WEATHER ||
                 type == IslandActivityType.PAYMENT ||
                 type == IslandActivityType.CONNECTIVITY ||
                 type == IslandActivityType.SYSTEM_ALERT ||
@@ -583,16 +786,26 @@ class IslandNotificationListener : NotificationListenerService() {
 
         private fun isTypeAllowed(type: IslandActivityType, settings: IslandSettings): Boolean =
             when (type) {
-                IslandActivityType.IDLE -> true
+                IslandActivityType.IDLE,
+                IslandActivityType.CLIPBOARD,
+                IslandActivityType.QR_WALLET,
+                IslandActivityType.GAMING -> true
                 IslandActivityType.SPOTIFY -> settings.allowSpotify
                 IslandActivityType.YOUTUBE -> settings.allowYouTube
                 IslandActivityType.MUSIC -> settings.allowSpotify || settings.allowYouTube
                 IslandActivityType.WHATSAPP -> settings.allowWhatsApp
+                IslandActivityType.TELEGRAM -> settings.allowTelegram
+                IslandActivityType.MESSENGER -> settings.allowMessenger
                 IslandActivityType.INSTAGRAM -> settings.allowInstagram
                 IslandActivityType.CALL -> settings.allowCalls
-                IslandActivityType.TIMER -> true
+                IslandActivityType.TIMER,
+                IslandActivityType.RECORDER,
+                IslandActivityType.HOTSPOT -> true
                 IslandActivityType.NAVIGATION -> settings.allowNavigation
+                IslandActivityType.DELIVERY -> settings.allowDelivery
                 IslandActivityType.SPORTS -> settings.allowSports
+                IslandActivityType.AI_ASSISTANT -> settings.allowAI
+                IslandActivityType.WEATHER -> settings.allowWeather
                 IslandActivityType.PAYMENT,
                 IslandActivityType.CONNECTIVITY,
                 IslandActivityType.SYSTEM_ALERT -> settings.allowSystemAlerts
@@ -921,12 +1134,28 @@ class IslandNotificationListener : NotificationListenerService() {
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ART_URI)
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
 
-        if (!uriString.isNullOrBlank() && uriString.startsWith("content://")) {
-            val decoded = loadLocalUriBitmap(uriString)
-            if (decoded != null) {
-                cachedCoverKey = trackKey
-                cachedCoverBitmap = decoded
-                return decoded
+        if (!uriString.isNullOrBlank() && uriString.startsWith("content://") && cachedCoverKey != trackKey) {
+            // Decodificar URI de portada en segundo plano para evitar micro-tirones al cambiar de canción/video
+            bgScope.launch {
+                val decoded = loadLocalUriBitmap(uriString)
+                if (decoded != null) {
+                    cachedCoverKey = trackKey
+                    cachedCoverBitmap = decoded
+                    val snap = activeMediaSnapshot
+                    if (snap != null && "${snap.packageName}|${snap.title}|${snap.artist}" == trackKey) {
+                        val patched = snap.copy(coverArt = decoded)
+                        activeMediaSnapshot = patched
+                        _islandState.update { state ->
+                            if (state.packageName == patched.packageName && state.title == patched.title) {
+                                state.copy(coverArt = decoded)
+                            } else if (state.secondary?.packageName == patched.packageName && state.secondary.title == patched.title) {
+                                state.copy(secondary = state.secondary.copy(coverArt = decoded))
+                            } else {
+                                state
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1012,35 +1241,90 @@ class IslandNotificationListener : NotificationListenerService() {
             notification.extras.getParcelable(Notification.EXTRA_MEDIA_SESSION)
         }
         if (token != null) {
-            val notifArt = extractNotificationLargeIcon(notification)
+            val controller = MediaController(this, token)
             bindMediaController(
-                MediaController(this, token),
-                fallbackArt = notifArt,
+                controller,
+                fallbackArt = null,
                 contentIntent = notification.contentIntent
             )
+            // Cargar icono grande de respaldo en segundo plano solo si el metadata no trajo carátula
+            bgScope.launch {
+                val notifArt = extractNotificationLargeIcon(notification) ?: return@launch
+                val snap = activeMediaSnapshot
+                if (snap != null && snap.packageName == sbn.packageName && snap.coverArt == null) {
+                    val patched = snap.copy(coverArt = notifArt)
+                    activeMediaSnapshot = patched
+                    _islandState.update { state ->
+                        if (state.packageName == patched.packageName && isMediaType(state.activeType) && state.coverArt == null) {
+                            state.copy(coverArt = notifArt)
+                        } else if (state.secondary?.packageName == patched.packageName && state.secondary.coverArt == null) {
+                            state.copy(secondary = state.secondary.copy(coverArt = notifArt))
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
             return
         }
 
         val extras = notification.extras
-        val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
-        val rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
+        var rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
+        var rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
         val rawSub = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty().trim()
+
+        // Fallback para WhatsApp / Telegram / Instagram / Gmail (MessagingStyle, BigText y TextLines)
+        if (rawText.isBlank()) {
+            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty().trim()
+            if (bigText.isNotBlank()) {
+                rawText = bigText
+            } else {
+                val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                val lastLine = lines?.lastOrNull()?.toString().orEmpty().trim()
+                if (lastLine.isNotBlank()) {
+                    rawText = lastLine
+                }
+            }
+        }
+        if (rawTitle.isBlank() || rawText.isBlank()) {
+            val msgBundles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelableArray(Notification.EXTRA_MESSAGES, Bundle::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            }
+            val latest = msgBundles?.lastOrNull() as? Bundle
+            if (latest != null) {
+                if (rawTitle.isBlank()) {
+                    rawTitle = latest.getCharSequence("sender")?.toString().orEmpty().trim()
+                }
+                if (rawText.isBlank()) {
+                    rawText = latest.getCharSequence("text")?.toString().orEmpty().trim()
+                }
+            }
+        }
+
         val combined = "$rawTitle $rawText $rawSub".trim()
         val lowerCombined = combined.lowercase()
 
         val isCall = category == Notification.CATEGORY_CALL
         val isNavigation = category == Notification.CATEGORY_NAVIGATION || pkg in NAV_PACKAGES
+        val isDelivery = pkg in DELIVERY_PACKAGES || lowerCombined.contains("repartidor") || lowerCombined.contains("en camino")
         val isSpotify = isSpotifyPackage(pkg)
         val isYouTube = isYouTubePackage(pkg)
         val isMedia = category == Notification.CATEGORY_TRANSPORT
         val isAlarmOrTimer = category == Notification.CATEGORY_ALARM || category == Notification.CATEGORY_STOPWATCH || pkg.contains("clock") || pkg.contains("deskclock")
+        val isRecorder = pkg.contains("recorder") || pkg.contains("voicerecorder") || lowerCombined.contains("grabando audio")
+        val isHotspot = lowerCombined.contains("hotspot") || lowerCombined.contains("punto de acceso") || lowerCombined.contains("zona wi-fi")
+        val isAI = AI_KEYWORDS.any { pkg.contains(it) }
+        val isWeather = WEATHER_KEYWORDS.any { pkg.contains(it) }
         val isSports = SPORTS_KEYWORDS.any { pkg.contains(it) } ||
             (SCORE_REGEX.containsMatchIn(combined) && (lowerCombined.contains("vs") || lowerCombined.contains("min") || lowerCombined.contains("gol")))
         val isPayment = PAYMENT_KEYWORDS.any { pkg.contains(it) || lowerCombined.contains(it) }
         val isConnectivity = CONNECTIVITY_KEYWORDS.any { pkg.contains(it) }
 
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        if (!isCall && !isNavigation && !isSpotify && !isYouTube && !isMedia && !isAlarmOrTimer && !isSports && !isPayment) {
+        if (!isCall && !isNavigation && !isDelivery && !isSpotify && !isYouTube && !isMedia && !isAlarmOrTimer && !isRecorder && !isHotspot && !isAI && !isSports && !isPayment) {
             if (pkg in BLOCKED_PACKAGES) return
             if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
             if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return
@@ -1049,36 +1333,63 @@ class IslandNotificationListener : NotificationListenerService() {
         val activityType = when {
             isCall -> IslandActivityType.CALL
             isNavigation -> IslandActivityType.NAVIGATION
+            isDelivery -> IslandActivityType.DELIVERY
             isYouTube -> IslandActivityType.YOUTUBE
             isSpotify -> IslandActivityType.SPOTIFY
             isMedia -> IslandActivityType.MUSIC
+            isRecorder -> IslandActivityType.RECORDER
+            isHotspot -> IslandActivityType.HOTSPOT
             isAlarmOrTimer -> IslandActivityType.TIMER
+            isAI -> IslandActivityType.AI_ASSISTANT
+            isWeather -> IslandActivityType.WEATHER
             isSports -> IslandActivityType.SPORTS
             isPayment -> IslandActivityType.PAYMENT
             isConnectivity -> IslandActivityType.CONNECTIVITY
             pkg.contains("whatsapp") -> IslandActivityType.WHATSAPP
+            pkg.contains("telegram") -> IslandActivityType.TELEGRAM
+            pkg.contains("facebook.orca") -> IslandActivityType.MESSENGER
             pkg.contains("instagram") -> IslandActivityType.INSTAGRAM
             settings.allowOtherApps -> IslandActivityType.APP_NOTIFICATION
             else -> return
         }
 
         if (!isTypeAllowed(activityType, settings)) return
-        if (rawTitle.isBlank() && rawText.isBlank()) return
+        if (rawTitle.isBlank() && rawText.isBlank() && rawSub.isBlank()) return
         if (rawTitle.lowercase() in BLOCKED_TITLES && !isCall) return
+
+        val aiProviderName = when {
+            pkg.contains("openai") || pkg.contains("chatgpt") -> "ChatGPT"
+            pkg.contains("claude") || pkg.contains("anthropic") -> "Claude"
+            pkg.contains("bard") || pkg.contains("gemini") -> "Gemini"
+            pkg.contains("perplexity") -> "Perplexity"
+            pkg.contains("copilot") -> "Copilot"
+            else -> "IA"
+        }
 
         val appName = when (activityType) {
             IslandActivityType.NAVIGATION -> when {
                 pkg.contains("waze") -> "Waze"
                 pkg.contains("maps") -> "Google Maps"
+                else -> resolveAppLabel(sbn.packageName)
+            }
+            IslandActivityType.DELIVERY -> when {
+                pkg.contains("ubercab.eats") -> "Uber Eats"
                 pkg.contains("uber") -> "Uber"
                 pkg.contains("didi") -> "DiDi"
                 pkg.contains("rappi") -> "Rappi"
+                pkg.contains("mercadolibre") -> "Mercado Libre"
                 else -> resolveAppLabel(sbn.packageName)
             }
             IslandActivityType.YOUTUBE -> if (pkg.contains("music")) "YouTube Music" else "YouTube"
             IslandActivityType.SPOTIFY -> "Spotify"
             IslandActivityType.WHATSAPP -> "WhatsApp"
+            IslandActivityType.TELEGRAM -> "Telegram"
+            IslandActivityType.MESSENGER -> "Messenger"
             IslandActivityType.INSTAGRAM -> "Instagram"
+            IslandActivityType.AI_ASSISTANT -> aiProviderName
+            IslandActivityType.WEATHER -> "Clima"
+            IslandActivityType.RECORDER -> "Grabadora"
+            IslandActivityType.HOTSPOT -> "Hotspot Wi-Fi"
             IslandActivityType.PAYMENT -> "Pago y seguridad"
             IslandActivityType.CONNECTIVITY -> "Conexión"
             else -> resolveAppLabel(sbn.packageName)
@@ -1087,7 +1398,7 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val now = SystemClock.elapsedRealtime()
         val dedupKey = "$pkg|$rawTitle|$rawText"
-        if (!isCall && !isNavigation && !isAlarmOrTimer && dedupKey == lastNotifKey && (now - lastNotifTimeMs) < 2000L) {
+        if (!isCall && !isNavigation && !isAlarmOrTimer && dedupKey == lastNotifKey && (now - lastNotifTimeMs) < 900L) {
             return
         }
         lastNotifKey = dedupKey
@@ -1095,7 +1406,25 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         val locked = keyguard.isKeyguardLocked
-        val coverArt = extractNotificationLargeIcon(notification)
+
+        // Guardar acción de respuesta rápida real (RemoteInput) para WhatsApp, Telegram, Messenger e Instagram
+        var foundReplyAction: Notification.Action? = null
+        var foundRemoteInput: RemoteInput? = null
+        if (activityType == IslandActivityType.WHATSAPP ||
+            activityType == IslandActivityType.TELEGRAM ||
+            activityType == IslandActivityType.MESSENGER ||
+            activityType == IslandActivityType.INSTAGRAM
+        ) {
+            notification.actions?.forEach { action ->
+                val ri = action.remoteInputs?.firstOrNull()
+                if (ri != null && foundReplyAction == null) {
+                    foundReplyAction = action
+                    foundRemoteInput = ri
+                }
+            }
+        }
+        quickReplyAction = foundReplyAction
+        quickReplyRemoteInput = foundRemoteInput
 
         // Guardar acciones reales de llamada / temporizador si existen
         if (isCall) {
@@ -1111,13 +1440,18 @@ class IslandNotificationListener : NotificationListenerService() {
                 t.contains("pausa") || t.contains("pause") || t.contains("detener") || t.contains("stop") || t.contains("reanudar")
             }?.actionIntent
         }
-        if (isNavigation) {
+        if (isNavigation || isDelivery) {
             navContentIntent = notification.contentIntent
         }
 
+        // Extraer batería L / R / Estuche para audífonos Bluetooth si la notificación lo reporta
+        val btLeft = BT_LEFT_REGEX.find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+        val btRight = BT_RIGHT_REGEX.find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+        val btCase = BT_CASE_REGEX.find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+        val parsedTemp = if (isWeather) TEMP_REGEX.find(combined)?.value.orEmpty() else ""
+
         val current = _islandState.value
         if (current.activeType == IslandActivityType.CALL && !isCall) {
-            // Si hay llamada, cualquier otra actividad pasa a la burbuja secundaria
             if (settings.allowSplitIsland && isLiveBackgroundType(activityType)) {
                 _islandState.update {
                     it.copy(
@@ -1127,7 +1461,7 @@ class IslandNotificationListener : NotificationListenerService() {
                             appLabel = appName,
                             title = rawTitle.ifBlank { appName },
                             subtitle = rawText,
-                            coverArt = coverArt,
+                            coverArt = null,
                             navDirection = detectNavDirection(combined),
                             navEta = ETA_REGEX.find(combined)?.value.orEmpty(),
                             timerRemainingSec = parseTimerSeconds(combined)
@@ -1138,7 +1472,6 @@ class IslandNotificationListener : NotificationListenerService() {
             return
         }
 
-        // Multitarea dividida: preservar actividad en segundo plano anterior como burbuja circular
         val nextSecondary = if (
             settings.allowSplitIsland &&
             isLiveBackgroundType(current.activeType) &&
@@ -1149,38 +1482,64 @@ class IslandNotificationListener : NotificationListenerService() {
             current.secondary?.takeIf { it.type != activityType }
         }
 
-        val navDir = if (isNavigation) detectNavDirection(combined) else NavTurnDirection.STRAIGHT
-        val navDist = if (isNavigation) DISTANCE_REGEX.find(combined)?.value.orEmpty() else ""
-        val navEta = if (isNavigation) ETA_REGEX.find(combined)?.value.orEmpty() else ""
+        val navDir = if (isNavigation || isDelivery) detectNavDirection(combined) else NavTurnDirection.STRAIGHT
+        val navDist = if (isNavigation || isDelivery) DISTANCE_REGEX.find(combined)?.value.orEmpty() else ""
+        val navEta = if (isNavigation || isDelivery) ETA_REGEX.find(combined)?.value.orEmpty() else ""
         val timerSec = if (isAlarmOrTimer) parseTimerSeconds(combined) else 0
         val scoreMatch = if (isSports) SCORE_REGEX.find(combined) else null
 
+        val resolvedTitle = rawTitle.ifBlank { appName }
         _islandState.update { state ->
             state.copy(
                 activeType = activityType,
                 packageName = sbn.packageName,
                 appLabel = appName,
-                title = rawTitle.ifBlank { appName },
+                title = resolvedTitle,
                 subtitle = rawText.ifBlank { rawSub },
-                coverArt = coverArt ?: if ((isMediaType(activityType) || isNavigation) && state.title == rawTitle) state.coverArt else null,
+                coverArt = if ((isMediaType(activityType) || isNavigation) && state.title == resolvedTitle) state.coverArt else null,
                 isPlaying = isMediaType(activityType),
+                hasQuickReply = foundReplyAction != null,
+                replyRemoteInputKey = foundRemoteInput?.resultKey.orEmpty(),
                 callStartRealtimeMs = if (isCall) {
                     if (state.activeType == IslandActivityType.CALL && state.callStartRealtimeMs > 0L) state.callStartRealtimeMs else now
                 } else state.callStartRealtimeMs,
                 timerRemainingSec = if (isAlarmOrTimer && timerSec > 0) timerSec else state.timerRemainingSec,
-                timerRunning = isAlarmOrTimer,
+                timerRunning = isAlarmOrTimer || isRecorder,
                 navDirection = navDir,
                 navDistance = navDist,
                 navEta = navEta,
                 scoreHome = scoreMatch?.groupValues?.getOrNull(1).orEmpty(),
                 scoreAway = scoreMatch?.groupValues?.getOrNull(2).orEmpty(),
                 scoreDetail = if (isSports) rawSub.ifBlank { rawText } else "",
+                aiProvider = if (isAI) aiProviderName else state.aiProvider,
+                weatherTemp = if (isWeather && parsedTemp.isNotBlank()) parsedTemp else state.weatherTemp,
+                weatherCondition = if (isWeather) rawText.ifBlank { rawSub } else state.weatherCondition,
+                weatherCity = if (isWeather) rawTitle else state.weatherCity,
+                btBatteryLeft = if (btLeft >= 0) btLeft else state.btBatteryLeft,
+                btBatteryRight = if (btRight >= 0) btRight else state.btBatteryRight,
+                btBatteryCase = if (btCase >= 0) btCase else state.btBatteryCase,
+                hotspotActive = isHotspot || state.hotspotActive,
                 secondary = nextSecondary,
                 contentIntent = notification.contentIntent,
                 isSwipedHidden = false,
                 isDeviceLocked = locked,
                 eventSeq = state.eventSeq + 1L
             )
+        }
+
+        // Decodificar avatar/portada en segundo plano para mostrar la notificación al instante sin trabas
+        val targetPkg = sbn.packageName
+        bgScope.launch {
+            val art = extractNotificationLargeIcon(notification) ?: return@launch
+            _islandState.update { state ->
+                if (state.packageName == targetPkg && state.title == resolvedTitle && state.coverArt == null) {
+                    state.copy(coverArt = art)
+                } else if (state.secondary?.packageName == targetPkg && state.secondary.title == resolvedTitle && state.secondary.coverArt == null) {
+                    state.copy(secondary = state.secondary.copy(coverArt = art))
+                } else {
+                    state
+                }
+            }
         }
 
         if (isTransientType(activityType)) {
@@ -1192,7 +1551,11 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         val current = _islandState.value
-        if (current.packageName == sbn.packageName && !isMediaType(current.activeType)) {
+        val activeTitle = sbn.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val matchesCurrent = current.packageName == sbn.packageName &&
+            !isMediaType(current.activeType) &&
+            (activeTitle.isBlank() || activeTitle == current.title || !isTransientType(current.activeType))
+        if (matchesCurrent) {
             autoHideJob?.cancel()
             restoreMediaOrIdle()
         } else if (current.secondary?.packageName == sbn.packageName) {
@@ -1200,10 +1563,13 @@ class IslandNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun resolveAppLabel(pkg: String): String = try {
-        val info = packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
-        packageManager.getApplicationLabel(info).toString()
-    } catch (_: Exception) {
-        pkg.substringAfterLast('.')
-    }
+    private fun resolveAppLabel(pkg: String): String =
+        appLabelCache.getOrPut(pkg) {
+            try {
+                val info = packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+                packageManager.getApplicationLabel(info).toString()
+            } catch (_: Exception) {
+                pkg.substringAfterLast('.')
+            }
+        }
 }

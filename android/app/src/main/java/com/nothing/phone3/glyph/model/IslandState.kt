@@ -6,14 +6,24 @@ import android.graphics.Bitmap
 enum class IslandActivityType {
     IDLE,
     WHATSAPP,
+    TELEGRAM,
+    MESSENGER,
     INSTAGRAM,
     SPOTIFY,
     YOUTUBE,
     CALL,
     MUSIC,
     TIMER,
+    RECORDER,
+    HOTSPOT,
     NAVIGATION,
+    DELIVERY,
     SPORTS,
+    AI_ASSISTANT,
+    WEATHER,
+    GAMING,
+    CLIPBOARD,
+    QR_WALLET,
     PAYMENT,
     CONNECTIVITY,
     SYSTEM_ALERT,
@@ -58,31 +68,50 @@ data class SecondaryActivity(
 )
 
 data class IslandSettings(
+    // Geometría y posición libre (centro, izquierda, derecha o bajo pantalla)
     val verticalOffsetDp: Int = 0,
     val horizontalOffsetDp: Int = 0,
     val idleWidthDp: Int = 38,
-    val compactWidthDp: Int = 156,
+    val compactWidthDp: Int = 158,
     val compactHeightDp: Int = 30,
     val cameraGapDp: Int = 34,
     val expandedCornerDp: Int = 26,
     val autoHideSeconds: Int = 6,
+    // Estilo y tema
     val showBorder: Boolean = true,
     val showCoverArt: Boolean = true,
     val bouncyAnimation: Boolean = true,
+    val enableEdgeLed: Boolean = true,
+    val enableMaterialYou: Boolean = false,
+    // Barra principal predeterminada (hora, Wi-Fi, Bluetooth, batería)
+    val enableDefaultNotifBar: Boolean = true,
+    // Funciones avanzadas exclusivas de Android
+    val enableQuickReply: Boolean = true,
+    val enablePopupWindow: Boolean = true,
+    val enableClipboardShelf: Boolean = true,
+    val enableGamingHud: Boolean = true,
+    val doubleTapAction: String = "torch", // "torch", "dnd", "wallet", "expand"
+    val swipeLeftAction: String = "hide",  // "hide", "dnd", "silent"
+    // Categorías de apps
     val allowSpotify: Boolean = true,
     val allowYouTube: Boolean = true,
     val allowWhatsApp: Boolean = true,
+    val allowTelegram: Boolean = true,
+    val allowMessenger: Boolean = true,
     val allowInstagram: Boolean = true,
     val allowCalls: Boolean = true,
     val allowNavigation: Boolean = true,
+    val allowDelivery: Boolean = true,
     val allowSports: Boolean = true,
+    val allowAI: Boolean = true,
+    val allowWeather: Boolean = true,
     val allowSystemAlerts: Boolean = true,
     val allowPrivacyDots: Boolean = true,
     val allowSplitIsland: Boolean = true,
     val allowGestures: Boolean = true,
     val touchSafeMode: Boolean = true,
     val allowOtherApps: Boolean = true,
-    val hideContentOnLockScreen: Boolean = true
+    val hideContentOnLockScreen: Boolean = false
 )
 
 data class IslandState(
@@ -93,18 +122,22 @@ data class IslandState(
     val title: String = "",
     val subtitle: String = "",
     val coverArt: Bitmap? = null,
+    // Multimedia universal
     val isPlaying: Boolean = false,
     val mediaPositionMs: Long = 0L,
     val mediaDurationMs: Long = 0L,
     val mediaUpdateRealtimeMs: Long = 0L,
     val hasActiveMedia: Boolean = false,
+    // Respuesta rápida (WhatsApp, Telegram, Messenger)
+    val replyRemoteInputKey: String = "",
+    val hasQuickReply: Boolean = false,
     // Llamadas
     val callStartRealtimeMs: Long = 0L,
     val callMuted: Boolean = false,
-    // Temporizador
+    // Temporizador / Grabadora
     val timerRemainingSec: Int = 0,
     val timerRunning: Boolean = false,
-    // Navegación GPS (Google Maps / Waze / Uber / DiDi)
+    // Navegación GPS y Entregas (Google Maps, Waze, Uber, DiDi, Rappi, Mercado Libre)
     val navDirection: NavTurnDirection = NavTurnDirection.STRAIGHT,
     val navDistance: String = "",
     val navEta: String = "",
@@ -112,18 +145,43 @@ data class IslandState(
     val scoreHome: String = "",
     val scoreAway: String = "",
     val scoreDetail: String = "",
-    // Sistema / conexiones / pagos
+    // IA (ChatGPT, Claude, Gemini) estilo Siri
+    val aiProvider: String = "",
+    // Clima
+    val weatherTemp: String = "",
+    val weatherCondition: String = "",
+    val weatherCity: String = "",
+    // Hardware y barra de estado en tiempo real
     val systemBadge: String = "",
     val batteryLevel: Int = -1,
-    // Privacidad (punto verde cámara / punto naranja micrófono)
+    val isCharging: Boolean = false,
+    val chargingWatts: Int = 0,
+    val batteryTempC: Float = 0f,
+    val wifiConnected: Boolean = false,
+    val wifiLabel: String = "",
+    val bluetoothConnected: Boolean = false,
+    val btDeviceName: String = "",
+    val btBatteryLeft: Int = -1,
+    val btBatteryRight: Int = -1,
+    val btBatteryCase: Int = -1,
+    val hotspotActive: Boolean = false,
+    // Gaming HUD (FPS / Temp / RAM reales)
+    val currentFps: Int = 0,
+    val ramUsedPct: Int = 0,
+    // Portapapeles y Bandeja temporal (Shelf)
+    val clipboardHistory: List<String> = emptyList(),
+    val shelfItems: List<String> = emptyList(),
+    // Privacidad (verde cámara / naranja micrófono / azul GPS)
     val privacyCamActive: Boolean = false,
     val privacyMicActive: Boolean = false,
+    val privacyGpsActive: Boolean = false,
     // Multitarea dividida y gestos
     val secondary: SecondaryActivity? = null,
     val isSwipedHidden: Boolean = false,
     val swipeHiddenSide: Int = 1, // -1 izquierda, 1 derecha
     val contentIntent: PendingIntent? = null,
     val isDeviceLocked: Boolean = false,
+    val quickDrawerOpen: Boolean = false,
     val eventSeq: Long = 0L,
     val settings: IslandSettings = IslandSettings()
 )

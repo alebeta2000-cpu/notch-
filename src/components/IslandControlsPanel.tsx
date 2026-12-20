@@ -3,9 +3,11 @@ import {
   BatteryCharging,
   Bell,
   Bluetooth,
+  ClipboardList,
   Clock,
   CreditCard,
   Disc3,
+  Gauge,
   Instagram,
   Layers,
   Lock,
@@ -16,6 +18,8 @@ import {
   RotateCcw,
   ShieldCheck,
   Sliders,
+  Sparkles,
+  Sun,
   Trophy,
   VolumeX,
 } from 'lucide-react';
@@ -39,6 +43,9 @@ const LIVE_ACTIVITIES: {
   label: string;
   icon: React.FC<{className?: string}>;
 }[] = [
+  {id: 'ai', label: 'IA (Siri)', icon: Sparkles},
+  {id: 'weather', label: 'Clima 23°', icon: Sun},
+  {id: 'gaming', label: 'Gaming HUD', icon: Gauge},
   {id: 'maps', label: 'Google Maps', icon: Navigation},
   {id: 'waze', label: 'Waze GPS', icon: Navigation},
   {id: 'music', label: 'Spotify', icon: Disc3},
@@ -47,7 +54,7 @@ const LIVE_ACTIVITIES: {
   {id: 'timer', label: 'Temporizador', icon: Clock},
   {id: 'sports', label: 'Deportes', icon: Trophy},
   {id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle},
-  {id: 'instagram', label: 'Instagram', icon: Instagram},
+  {id: 'telegram', label: 'Telegram', icon: MessageCircle},
 ];
 
 const SYSTEM_ALERTS: {
@@ -57,10 +64,10 @@ const SYSTEM_ALERTS: {
 }[] = [
   {id: 'payment', label: 'Pago NFC', icon: CreditCard},
   {id: 'connectivity', label: 'Audífonos BT', icon: Bluetooth},
+  {id: 'charging', label: 'Carga 67W', icon: BatteryCharging},
+  {id: 'clipboard', label: 'Portapapeles', icon: ClipboardList},
   {id: 'system', label: 'Estado tel.', icon: VolumeX},
-  {id: 'charging', label: 'Carga rápida', icon: BatteryCharging},
-  {id: 'other_app', label: 'Otras apps', icon: Bell},
-  {id: 'idle', label: 'Reposo', icon: Layers},
+  {id: 'idle', label: 'Barra hora', icon: Layers},
 ];
 
 export const IslandControlsPanel: React.FC<IslandControlsPanelProps> = ({

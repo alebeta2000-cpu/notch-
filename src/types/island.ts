@@ -13,6 +13,11 @@ export type IslandActivity =
   | 'connectivity'
   | 'charging'
   | 'system'
+  | 'ai'
+  | 'weather'
+  | 'gaming'
+  | 'telegram'
+  | 'clipboard'
   | 'other_app';
 
 export type NavDirection = 'straight' | 'right' | 'left' | 'uturn' | 'arrive';

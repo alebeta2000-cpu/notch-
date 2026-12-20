@@ -1,5 +1,6 @@
 package com.nothing.phone3.glyph
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -9,25 +10,50 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DoNotDisturbOn
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -38,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,10 +72,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -56,12 +86,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.nothing.phone3.glyph.model.IslandActivityType
 import com.nothing.phone3.glyph.model.IslandSettings
+import com.nothing.phone3.glyph.model.IslandState
 import com.nothing.phone3.glyph.model.NavTurnDirection
 import com.nothing.phone3.glyph.model.SecondaryActivity
 import com.nothing.phone3.glyph.service.IslandNotificationListener
 import com.nothing.phone3.glyph.service.NothingIslandOverlayService
 import com.nothing.phone3.glyph.ui.theme.NothingColors
 import com.nothing.phone3.glyph.ui.theme.NothingPhone3Theme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,7 +117,29 @@ fun NothingIslandControlScreen() {
     val state by IslandNotificationListener.islandState.collectAsState()
     val settings = state.settings
 
+    var selectedTab by remember { mutableIntStateOf(0) }
     var canDrawOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var notifListenerEnabled by remember {
+        mutableStateOf(IslandNotificationListener.isNotificationListenerEnabled(context))
+    }
+    var batteryUnrestricted by remember {
+        mutableStateOf(
+            try {
+                context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+            } catch (_: Exception) {
+                false
+            }
+        )
+    }
+    var dndAccessGranted by remember {
+        mutableStateOf(
+            try {
+                context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+            } catch (_: Exception) {
+                false
+            }
+        )
+    }
     var serviceRunning by remember { mutableStateOf(NothingIslandOverlayService.isRunning) }
     var copiedAdb by remember { mutableStateOf(false) }
 
@@ -91,7 +147,18 @@ fun NothingIslandControlScreen() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 canDrawOverlay = Settings.canDrawOverlays(context)
+                notifListenerEnabled = IslandNotificationListener.isNotificationListenerEnabled(context)
                 serviceRunning = NothingIslandOverlayService.isRunning
+                batteryUnrestricted = try {
+                    context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+                } catch (_: Exception) {
+                    false
+                }
+                dndAccessGranted = try {
+                    context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+                } catch (_: Exception) {
+                    false
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -106,346 +173,766 @@ fun NothingIslandControlScreen() {
         modifier = Modifier
             .fillMaxSize()
             .background(NothingColors.PureBlack)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 16.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Nothing Notch",
-                style = MaterialTheme.typography.headlineMedium,
-                color = NothingColors.OffWhite
-            )
-            Text(
-                text = "v1.0.6 · Modo 100% táctil · Música, YouTube, Maps/Waze GPS · 100% offline",
-                style = MaterialTheme.typography.bodySmall,
-                color = NothingColors.MutedGray
-            )
+        // Cabecera minimalista Nothing OS
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                NothingNotchBrandMark()
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "Nothing Notch",
+                        color = NothingColors.OffWhite,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.5).sp
+                    )
+                    Text(
+                        text = "v1.1.0 · OFFLINE · ANDROID PRO",
+                        color = NothingColors.MutedGray,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.7.sp
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (serviceRunning) Color(0xFF0D2818) else Color(0xFF1C1C21))
+                    .border(
+                        1.dp,
+                        if (serviceRunning) Color(0xFF22C55E).copy(alpha = 0.45f) else NothingColors.BorderHairline,
+                        CircleShape
+                    )
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (serviceRunning) Color(0xFF22C55E) else NothingColors.NothingRed)
+                    )
+                    Text(
+                        text = if (serviceRunning) "ACTIVA" else "LISTA",
+                        color = if (serviceRunning) Color(0xFF86EFAC) else NothingColors.MutedGray,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
 
-        SectionCard(title = "Control rápido") {
-            Button(
-                onClick = {
-                    if (!Settings.canDrawOverlays(context)) {
-                        val intent = Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:${context.packageName}")
-                        )
-                        context.startActivity(intent)
-                    } else if (serviceRunning) {
-                        context.stopService(Intent(context, NothingIslandOverlayService::class.java))
-                        serviceRunning = false
-                    } else {
-                        context.startForegroundService(
-                            Intent(context, NothingIslandOverlayService::class.java)
-                        )
-                        serviceRunning = true
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (serviceRunning) Color(0xFF2B2B34) else NothingColors.NothingRed
-                )
+        // Selector segmentado de 4 pestañas limpias
+        SegmentedTabs(
+            tabs = listOf("Inicio", "Barra", "Ajustes", "Apps"),
+            selectedIndex = selectedTab,
+            onSelect = { selectedTab = it }
+        )
+
+        AnimatedContent(
+            targetState = selectedTab,
+            transitionSpec = { fadeIn(tween(140)).togetherWith(fadeOut(tween(80))) },
+            modifier = Modifier.weight(1f),
+            label = "mainTab"
+        ) { tab ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (tab) {
+                    0 -> HomeTab(
+                        canDrawOverlay = canDrawOverlay,
+                        notifListenerEnabled = notifListenerEnabled,
+                        serviceRunning = serviceRunning,
+                        settings = settings,
+                        onToggleService = {
+                            if (!Settings.canDrawOverlays(context)) {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                                )
+                            } else if (serviceRunning) {
+                                context.stopService(Intent(context, NothingIslandOverlayService::class.java))
+                                serviceRunning = false
+                            } else {
+                                context.startForegroundService(Intent(context, NothingIslandOverlayService::class.java))
+                                serviceRunning = true
+                            }
+                        },
+                        onOpenOverlaySettings = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                            )
+                        },
+                        onOpenNotificationSettings = {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        },
+                        onGoToBarTab = { selectedTab = 1 }
+                    )
+
+                    1 -> DefaultBarTab(
+                        state = state,
+                        settings = settings,
+                        canDrawOverlay = canDrawOverlay,
+                        notifListenerEnabled = notifListenerEnabled,
+                        batteryUnrestricted = batteryUnrestricted,
+                        dndAccessGranted = dndAccessGranted,
+                        copiedAdb = copiedAdb,
+                        onUpdate = update,
+                        onOpenOverlaySettings = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                            )
+                        },
+                        onOpenNotificationSettings = {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        },
+                        onOpenBatterySettings = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            } catch (_: Exception) {
+                                context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                            }
+                        },
+                        onOpenDndSettings = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                            } catch (_: Exception) {
+                                context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                            }
+                        },
+                        onOpenDisplaySettings = {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+                            } catch (_: Exception) {
+                                context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                            }
+                        },
+                        onCopyAdb = {
+                            val adbCmd = "adb shell settings put secure icon_blacklist wifi,mobile,volte,alarm_clock,bluetooth,volume"
+                            clipboard.setText(AnnotatedString(adbCmd))
+                            copiedAdb = true
+                        }
+                    )
+
+                    2 -> SettingsTab(
+                        settings = settings,
+                        onUpdate = update,
+                        onReset = {
+                            IslandNotificationListener.resetSettings(context)
+                            copiedAdb = false
+                        }
+                    )
+
+                    else -> AppsTab(settings = settings, onUpdate = update)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NothingNotchBrandMark() {
+    Box(
+        modifier = Modifier
+            .size(width = 48.dp, height = 28.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF0A0A0D))
+            .border(1.dp, NothingColors.BorderHairline, CircleShape)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(NothingColors.NothingRed))
+            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF1E1E24)).border(1.dp, Color(0xFF32323B), CircleShape))
+            Row(horizontalArrangement = Arrangement.spacedBy(1.5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(2.dp).height(5.dp).clip(CircleShape).background(NothingColors.OffWhite))
+                Box(Modifier.width(2.dp).height(9.dp).clip(CircleShape).background(NothingColors.OffWhite))
+                Box(Modifier.width(2.dp).height(6.dp).clip(CircleShape).background(NothingColors.OffWhite))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentedTabs(tabs: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(NothingColors.SurfaceDark)
+            .border(1.dp, NothingColors.BorderHairline, RoundedCornerShape(14.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        tabs.forEachIndexed { index, title ->
+            val selected = index == selectedIndex
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) Color(0xFF232329) else Color.Transparent)
+                    .clickable { onSelect(index) }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
-                    when {
-                        !canDrawOverlay -> "Conceder permiso de superposición"
-                        serviceRunning -> "Detener Nothing Notch"
-                        else -> "Iniciar Nothing Notch"
-                    }
-                )
-            }
-
-            Button(
-                onClick = {
-                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
-            ) {
-                Text("Permiso de notificaciones (Spotify, YT, Maps, WA)")
-            }
-
-            Text(
-                text = "Gestos: 1 toque abre la app · Mantener presionado expande · Deslizar oculta/restaura",
-                color = NothingColors.MutedGray,
-                fontSize = 11.sp
-            )
-        }
-
-        SectionCard(title = "¿Te estorba la barra de Wi-Fi y hora?") {
-            SettingToggle("Modo 100% táctil (justo debajo de la barra)", settings.touchSafeMode) {
-                update { s -> s.copy(touchSafeMode = it) }
-            }
-            Text(
-                text = "Android 14/15 captura los toques dentro de la barra de estado (Wi-Fi/hora). Al activar este modo, la isla baja 4 dp para que puedas tocarla, mantenerla presionada y deslizarla sin bajar la cortina.",
-                color = NothingColors.MutedGray,
-                fontSize = 11.sp
-            )
-            Button(
-                onClick = {
-                    try {
-                        context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
-                    } catch (_: Exception) {
-                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
-            ) {
-                Text("Ajustes de pantalla (ocultar iconos de barra)")
-            }
-            Text(
-                text = "Opcional sin root: si quieres ocultar Wi-Fi, 5G, VoLTE, reloj o iconos en Nothing OS por PC (ADB), copia este comando:",
-                color = NothingColors.MutedGray,
-                fontSize = 11.sp
-            )
-            val adbCmd = "adb shell settings put secure icon_blacklist wifi,mobile,volte,alarm_clock,bluetooth,volume"
-            OutlinedButton(
-                onClick = {
-                    clipboard.setText(AnnotatedString(adbCmd))
-                    copiedAdb = true
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    if (copiedAdb) "Comando ADB copiado" else "Copiar comando ADB para limpiar barra",
-                    color = NothingColors.OffWhite,
-                    fontSize = 12.sp
+                    text = title,
+                    color = if (selected) NothingColors.OffWhite else NothingColors.MutedGray,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 )
             }
         }
+    }
+}
 
-        SectionCard(title = "Posición y tamaño") {
-            SettingSlider("Ajuste fino vertical (Y)", "${settings.verticalOffsetDp} dp", settings.verticalOffsetDp.toFloat(), -45f..30f) {
-                update { s -> s.copy(verticalOffsetDp = it.toInt()) }
+@Composable
+private fun HomeTab(
+    canDrawOverlay: Boolean,
+    notifListenerEnabled: Boolean,
+    serviceRunning: Boolean,
+    settings: IslandSettings,
+    onToggleService: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onGoToBarTab: () -> Unit
+) {
+    SectionCard(title = "Isla dinámica") {
+        Text(
+            text = when {
+                !canDrawOverlay -> "Concede el permiso de superposición para mostrar la isla sobre tus apps."
+                !notifListenerEnabled -> "Activa el acceso a notificaciones para convertirla en tu barra principal."
+                serviceRunning -> "Activa en segundo plano · IA estilo Siri, clima, GPS, gaming HUD y barra con hora/Wi-Fi/batería."
+                else -> "Todo listo. Presiona iniciar para activar Nothing Notch en tu teléfono."
+            },
+            color = NothingColors.MutedGray,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+
+        Button(
+            onClick = onToggleService,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (serviceRunning) Color(0xFF25252D) else NothingColors.NothingRed,
+                contentColor = Color.White
+            )
+        ) {
+            Text(
+                text = when {
+                    !canDrawOverlay -> "Conceder superposición"
+                    serviceRunning -> "Detener Nothing Notch"
+                    else -> "Iniciar Nothing Notch"
+                },
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        OutlinedButton(
+            onClick = onGoToBarTab,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text("Configurar como barra predeterminada →", color = NothingColors.OffWhite, fontSize = 12.sp)
+        }
+    }
+
+    SectionCard(title = "Permisos principales") {
+        PermissionRow(Icons.Default.Layers, "Superposición sobre apps", if (canDrawOverlay) "Activo" else "Pendiente", canDrawOverlay, onOpenOverlaySettings)
+        HorizontalDivider(color = NothingColors.BorderHairline)
+        PermissionRow(Icons.Default.Notifications, "Recibir notificaciones", if (notifListenerEnabled) "Predeterminado activo" else "Pendiente", notifListenerEnabled, onOpenNotificationSettings)
+    }
+
+    SectionCard(title = "Probar funciones nuevas") {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("IA · ChatGPT/Gemini", Color(0xFF221336), Color(0xFFA855F7), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.AI_ASSISTANT,
+                        packageName = "com.openai.chatgpt",
+                        appLabel = "Gemini · IA",
+                        title = "Escuchando...",
+                        subtitle = "¿En qué te ayudo hoy?",
+                        aiProvider = "Gemini",
+                        isSwipedHidden = false,
+                        isExpanded = false,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
             }
-            SettingSlider("Posición horizontal (X)", "${settings.horizontalOffsetDp} dp", settings.horizontalOffsetDp.toFloat(), -20f..20f) {
-                update { s -> s.copy(horizontalOffsetDp = it.toInt()) }
-            }
-            SettingSlider("Ancho en reposo", "${settings.idleWidthDp} dp", settings.idleWidthDp.toFloat(), 32f..96f) {
-                update { s -> s.copy(idleWidthDp = it.toInt()) }
-            }
-            SettingSlider("Ancho activo", "${settings.compactWidthDp} dp", settings.compactWidthDp.toFloat(), 116f..194f) {
-                update { s -> s.copy(compactWidthDp = it.toInt()) }
-            }
-            SettingSlider("Altura del notch", "${settings.compactHeightDp} dp", settings.compactHeightDp.toFloat(), 24f..40f) {
-                update { s -> s.copy(compactHeightDp = it.toInt()) }
-            }
-            SettingSlider("Espacio libre para cámara", "${settings.cameraGapDp} dp", settings.cameraGapDp.toFloat(), 20f..48f) {
-                update { s -> s.copy(cameraGapDp = it.toInt()) }
-            }
-            SettingSlider("Redondez al expandir", "${settings.expandedCornerDp} dp", settings.expandedCornerDp.toFloat(), 12f..28f) {
-                update { s -> s.copy(expandedCornerDp = it.toInt()) }
-            }
-            SettingSlider("Duración de alertas", "${settings.autoHideSeconds} s", settings.autoHideSeconds.toFloat(), 3f..12f) {
-                update { s -> s.copy(autoHideSeconds = it.toInt()) }
+            QuickTestButton("Clima · 23°", Color(0xFF2D220D), Color(0xFFFBBF24), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.WEATHER,
+                        appLabel = "Clima",
+                        title = "Ciudad de México",
+                        subtitle = "Soleado · Máx 26° / Mín 13°",
+                        weatherTemp = "23°",
+                        weatherCondition = "Soleado · Máx 26°",
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
             }
         }
 
-        SectionCard(title = "Funciones inteligentes y estilo") {
-            SettingToggle("Multitarea dividida (2 actividades a la vez)", settings.allowSplitIsland) {
-                update { s -> s.copy(allowSplitIsland = it) }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("WhatsApp + Resp.", Color(0xFF0E2B1B), Color(0xFF25D366), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.WHATSAPP,
+                        packageName = "com.whatsapp",
+                        appLabel = "WhatsApp",
+                        title = "Sofía",
+                        subtitle = "¿Nos vemos a las 7?",
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
             }
-            SettingToggle("Gestos táctiles (toque / mantener / deslizar)", settings.allowGestures) {
-                update { s -> s.copy(allowGestures = it) }
-            }
-            SettingToggle("Puntos de privacidad (verde cámara / naranja mic)", settings.allowPrivacyDots) {
-                update { s -> s.copy(allowPrivacyDots = it) }
-            }
-            SettingToggle("Mostrar portadas (Spotify / YouTube)", settings.showCoverArt) {
-                update { s -> s.copy(showCoverArt = it) }
-            }
-            SettingToggle("Animación elástica suave", settings.bouncyAnimation) {
-                update { s -> s.copy(bouncyAnimation = it) }
-            }
-            SettingToggle("Borde sutil alrededor del notch", settings.showBorder) {
-                update { s -> s.copy(showBorder = it) }
-            }
-            SettingToggle("Ocultar contenido en bloqueo", settings.hideContentOnLockScreen) {
-                update { s -> s.copy(hideContentOnLockScreen = it) }
+            QuickTestButton("Spotify Scrubber", Color(0xFF132D1E), Color(0xFF1DB954), Modifier.weight(1f)) {
+                val art = createSampleCoverBitmap("#1DB954", "#0B2E19", "♪")
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.SPOTIFY,
+                        packageName = "com.spotify.music",
+                        appLabel = "Spotify",
+                        title = "Midnight Pulse",
+                        subtitle = "Nothing Sound · FLAC",
+                        coverArt = art,
+                        isPlaying = true,
+                        mediaPositionMs = 58_000L,
+                        mediaDurationMs = 198_000L,
+                        mediaUpdateRealtimeMs = SystemClock.elapsedRealtime(),
+                        secondary = if (settings.allowSplitIsland) SecondaryActivity(
+                            type = IslandActivityType.TIMER,
+                            appLabel = "Timer",
+                            title = "Temporizador",
+                            timerRemainingSec = 175
+                        ) else null,
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
             }
         }
 
-        SectionCard(title = "Apps y categorías activas") {
-            SettingToggle("Spotify", settings.allowSpotify) { update { s -> s.copy(allowSpotify = it) } }
-            SettingToggle("YouTube y YouTube Music", settings.allowYouTube) { update { s -> s.copy(allowYouTube = it) } }
-            SettingToggle("Google Maps, Waze, Uber y DiDi", settings.allowNavigation) { update { s -> s.copy(allowNavigation = it) } }
-            SettingToggle("Marcadores deportivos en vivo", settings.allowSports) { update { s -> s.copy(allowSports = it) } }
-            SettingToggle("Alertas del sistema, pagos y audífonos", settings.allowSystemAlerts) { update { s -> s.copy(allowSystemAlerts = it) } }
-            SettingToggle("WhatsApp", settings.allowWhatsApp) { update { s -> s.copy(allowWhatsApp = it) } }
-            SettingToggle("Instagram", settings.allowInstagram) { update { s -> s.copy(allowInstagram = it) } }
-            SettingToggle("Llamadas", settings.allowCalls) { update { s -> s.copy(allowCalls = it) } }
-            SettingToggle("Otras apps (sin sistema)", settings.allowOtherApps) { update { s -> s.copy(allowOtherApps = it) } }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("Gaming HUD", Color(0xFF0F261A), Color(0xFF22C55E), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.GAMING,
+                        appLabel = "Monitor Gaming",
+                        title = "Rendimiento en vivo",
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
+            QuickTestButton("Audífonos L/R", Color(0xFF12233B), Color(0xFF60A5FA), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.CONNECTIVITY,
+                        appLabel = "Bluetooth",
+                        title = "Audífonos conectados",
+                        subtitle = "Batería individual y estuche",
+                        btBatteryLeft = 92,
+                        btBatteryRight = 88,
+                        btBatteryCase = 64,
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
         }
 
-        SectionCard(title = "Probar ahora en tu Nothing Phone (3)") {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        val art = createSampleCoverBitmap("#1DB954", "#0B2E19", "♪")
-                        IslandNotificationListener.updateState {
-                            it.copy(
-                                activeType = IslandActivityType.SPOTIFY,
-                                packageName = "com.spotify.music",
-                                appLabel = "Spotify",
-                                title = "Midnight Pulse",
-                                subtitle = "Nothing Sound",
-                                coverArt = art,
-                                isPlaying = true,
-                                mediaPositionMs = 42_000L,
-                                mediaDurationMs = 198_000L,
-                                mediaUpdateRealtimeMs = SystemClock.elapsedRealtime(),
-                                secondary = if (settings.allowSplitIsland) SecondaryActivity(
-                                    type = IslandActivityType.TIMER,
-                                    appLabel = "Timer",
-                                    title = "Temporizador",
-                                    timerRemainingSec = 175
-                                ) else null,
-                                isSwipedHidden = false,
-                                isExpanded = true,
-                                eventSeq = it.eventSeq + 1L
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF132D1E))
-                ) { Text("Spotify + Timer", fontSize = 11.sp) }
-
-                Button(
-                    onClick = {
-                        val art = createSampleCoverBitmap("#FF0033", "#2A0810", "▶", isWide = true)
-                        IslandNotificationListener.updateState {
-                            it.copy(
-                                activeType = IslandActivityType.YOUTUBE,
-                                packageName = "com.google.android.youtube",
-                                appLabel = "YouTube",
-                                title = "Nothing Phone (3) Review",
-                                subtitle = "Canal Tech",
-                                coverArt = art,
-                                isPlaying = true,
-                                mediaPositionMs = 85_000L,
-                                mediaDurationMs = 540_000L,
-                                mediaUpdateRealtimeMs = SystemClock.elapsedRealtime(),
-                                isSwipedHidden = false,
-                                isExpanded = true,
-                                eventSeq = it.eventSeq + 1L
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3A1219))
-                ) { Text("YouTube", fontSize = 11.sp) }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("Maps GPS", Color(0xFF0E253A), Color(0xFF38BDF8), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.NAVIGATION,
+                        packageName = "com.google.android.apps.maps",
+                        appLabel = "Google Maps",
+                        title = "Gira a la derecha en Reforma",
+                        navDirection = NavTurnDirection.RIGHT,
+                        navDistance = "250 m",
+                        navEta = "12 min",
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
             }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        IslandNotificationListener.updateState {
-                            it.copy(
-                                activeType = IslandActivityType.NAVIGATION,
-                                packageName = "com.google.android.apps.maps",
-                                appLabel = "Google Maps",
-                                title = "Gira a la derecha en Reforma",
-                                subtitle = "Av. Paseo de la Reforma",
-                                navDirection = NavTurnDirection.RIGHT,
-                                navDistance = "250 m",
-                                navEta = "12 min",
-                                isSwipedHidden = false,
-                                isExpanded = true,
-                                eventSeq = it.eventSeq + 1L
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E253A))
-                ) { Text("Google Maps", fontSize = 11.sp) }
-
-                Button(
-                    onClick = {
-                        IslandNotificationListener.updateState {
-                            it.copy(
-                                activeType = IslandActivityType.NAVIGATION,
-                                packageName = "com.waze",
-                                appLabel = "Waze",
-                                title = "Gira a la izquierda · Tráfico",
-                                subtitle = "Periférico Sur",
-                                navDirection = NavTurnDirection.LEFT,
-                                navDistance = "400 m",
-                                navEta = "18 min",
-                                isSwipedHidden = false,
-                                isExpanded = true,
-                                eventSeq = it.eventSeq + 1L
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF102A36))
-                ) { Text("Waze GPS", fontSize = 11.sp) }
+            QuickTestButton("Carga 67W", Color(0xFF142B1E), Color(0xFF4ADE80), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.SYSTEM_ALERT,
+                        systemBadge = "CHARGE",
+                        appLabel = "Carga rápida",
+                        title = "Carga turbo · 67W",
+                        subtitle = "74% · Aprox. 14 min al 100%",
+                        isCharging = true,
+                        chargingWatts = 67,
+                        batteryLevel = 74,
+                        isSwipedHidden = false,
+                        isExpanded = false,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+                IslandNotificationListener.scheduleAutoHide()
             }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        IslandNotificationListener.updateState {
-                            it.copy(
-                                activeType = IslandActivityType.SPORTS,
-                                appLabel = "Marcador",
-                                title = "Real Madrid vs Barça",
-                                scoreHome = "2",
-                                scoreAway = "1",
-                                scoreDetail = "78' · En vivo",
-                                isSwipedHidden = false,
-                                isExpanded = true,
-                                eventSeq = it.eventSeq + 1L
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B2210))
-                ) { Text("Deportes", fontSize = 11.sp) }
-
-                Button(
-                    onClick = {
-                        IslandNotificationListener.pushSystemAlert(
-                            badge = "NFC",
-                            title = "Pago aprobado",
-                            subtitle = "Terminal NFC · $149.00",
-                            type = IslandActivityType.PAYMENT
-                        )
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF162338))
-                ) { Text("Pago NFC", fontSize = 11.sp) }
-
-                Button(
-                    onClick = {
-                        IslandNotificationListener.updateState {
-                            it.copy(
-                                activeType = IslandActivityType.CALL,
-                                appLabel = "Llamada",
-                                title = "Sofía",
-                                callStartRealtimeMs = SystemClock.elapsedRealtime() - 14_000L,
-                                isSwipedHidden = false,
-                                isExpanded = true,
-                                eventSeq = it.eventSeq + 1L
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
-                ) { Text("Llamada", fontSize = 11.sp) }
+            QuickTestButton("Telegram", Color(0xFF0F2636), Color(0xFF29A9EB), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.TELEGRAM,
+                        packageName = "org.telegram.messenger",
+                        appLabel = "Telegram",
+                        title = "Canal Android",
+                        subtitle = "Nueva actualización lista",
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
             }
+        }
+    }
+}
 
-            HorizontalDivider(color = NothingColors.BorderHairline, modifier = Modifier.padding(vertical = 2.dp))
+@Composable
+private fun DefaultBarTab(
+    state: IslandState,
+    settings: IslandSettings,
+    canDrawOverlay: Boolean,
+    notifListenerEnabled: Boolean,
+    batteryUnrestricted: Boolean,
+    dndAccessGranted: Boolean,
+    copiedAdb: Boolean,
+    onUpdate: ((IslandSettings) -> IslandSettings) -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    onOpenDndSettings: () -> Unit,
+    onOpenDisplaySettings: () -> Unit,
+    onCopyAdb: () -> Unit
+) {
+    val clockText = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
 
-            OutlinedButton(
-                onClick = { IslandNotificationListener.resetSettings(context) },
-                modifier = Modifier.fillMaxWidth()
+    SectionCard(title = "Barra principal predeterminada") {
+        // Vista previa de la barra predeterminada en reposo
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF0A0A0D))
+                .border(1.dp, NothingColors.BorderHairline, RoundedCornerShape(14.dp))
+                .padding(vertical = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .width(214.dp)
+                    .height(30.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black)
+                    .border(1.dp, Color(0xFF2A2A32), CircleShape)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Restablecer ajustes por defecto", color = NothingColors.MutedGray)
+                Text(clockText, color = NothingColors.OffWhite, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Wifi, null, tint = if (state.wifiConnected) NothingColors.OffWhite else NothingColors.MutedGray, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Default.Bluetooth, null, tint = if (state.bluetoothConnected) Color(0xFF60A5FA) else NothingColors.MutedGray, modifier = Modifier.size(12.dp))
+                    Text(
+                        text = if (state.batteryLevel >= 0) "${state.batteryLevel}%" else "86%",
+                        color = if (state.isCharging) Color(0xFF22C55E) else NothingColors.OffWhite,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
             }
         }
+
+        SettingToggle("Activar como barra principal (hora, Wi-Fi, BT y %)", settings.enableDefaultNotifBar) {
+            onUpdate { s -> s.copy(enableDefaultNotifBar = it) }
+        }
+        Text(
+            text = "Muestra en tiempo real la hora, conexión Wi-Fi, Bluetooth, porcentaje de batería y potencia de carga directamente en la cápsula.",
+            color = NothingColors.MutedGray,
+            fontSize = 11.sp
+        )
+    }
+
+    SectionCard(title = "Convertir en receptor predeterminado") {
+        PermissionRow(Icons.Default.Notifications, "1. Recibir todas las notificaciones", if (notifListenerEnabled) "Activo" else "Activar en Ajustes", notifListenerEnabled, onOpenNotificationSettings)
+        HorizontalDivider(color = NothingColors.BorderHairline)
+        PermissionRow(Icons.Default.Layers, "2. Mostrar siempre encima", if (canDrawOverlay) "Activo" else "Activar en Ajustes", canDrawOverlay, onOpenOverlaySettings)
+        HorizontalDivider(color = NothingColors.BorderHairline)
+        PermissionRow(Icons.Default.BatteryChargingFull, "3. Sin restricción de batería", if (batteryUnrestricted) "Activo" else "Recomendado", batteryUnrestricted, onOpenBatterySettings)
+        HorizontalDivider(color = NothingColors.BorderHairline)
+        PermissionRow(Icons.Default.DoNotDisturbOn, "4. Control No Molestar (gestos)", if (dndAccessGranted) "Activo" else "Opcional", dndAccessGranted, onOpenDndSettings)
+
+        Spacer(modifier = Modifier.height(2.dp))
+        Button(
+            onClick = onOpenDisplaySettings,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F26))
+        ) {
+            Text("Ocultar iconos duplicados en Pantalla")
+        }
+        OutlinedButton(
+            onClick = onCopyAdb,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Default.ContentCopy, null, tint = NothingColors.OffWhite, modifier = Modifier.size(14.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(if (copiedAdb) "Comando ADB copiado" else "Ocultar barra original por ADB (sin root)", color = NothingColors.OffWhite, fontSize = 11.sp)
+        }
+    }
+
+    SectionCard(title = "Portapapeles reciente (últimos 5)") {
+        if (state.clipboardHistory.isEmpty()) {
+            Text(
+                text = "Cuando copies texto o enlaces aparecerán aquí y en la isla para pegarlos rápido.",
+                color = NothingColors.MutedGray,
+                fontSize = 11.sp
+            )
+        } else {
+            state.clipboardHistory.forEach { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1B1B22))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(item, color = NothingColors.OffWhite, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
+            }
+            OutlinedButton(
+                onClick = { IslandNotificationListener.clearClipboardHistory() },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Limpiar historial", color = NothingColors.MutedGray, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTab(
+    settings: IslandSettings,
+    onUpdate: ((IslandSettings) -> IslandSettings) -> Unit,
+    onReset: () -> Unit
+) {
+    SectionCard(title = "Vista previa y posición libre") {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(78.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF0A0A0D))
+                .border(1.dp, NothingColors.BorderHairline, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(top = if (settings.touchSafeMode) 18.dp else 8.dp)
+                    .width(settings.compactWidthDp.coerceIn(116, 198).dp)
+                    .height(settings.compactHeightDp.coerceIn(24, 40).dp)
+                    .clip(CircleShape)
+                    .background(Color.Black)
+                    .border(
+                        1.dp,
+                        if (settings.showBorder) NothingColors.NothingRed.copy(alpha = 0.55f) else Color.Transparent,
+                        CircleShape
+                    )
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(0xFF25D366)))
+                Spacer(Modifier.width(settings.cameraGapDp.coerceIn(20, 48).dp / 2))
+                Text("WA", color = Color(0xFF25D366), fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            }
+            Text(
+                text = if (settings.touchSafeMode) "Debajo de la barra · 100% táctil" else "Centrado sobre cámara",
+                color = NothingColors.MutedGray,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
+            )
+        }
+
+        SettingToggle("Modo 100% táctil (debajo del Wi-Fi/hora)", settings.touchSafeMode) { onUpdate { s -> s.copy(touchSafeMode = it) } }
+        SettingSlider("Coordenada vertical (Y)", "${settings.verticalOffsetDp} dp", settings.verticalOffsetDp.toFloat(), -45f..30f) { onUpdate { s -> s.copy(verticalOffsetDp = it.toInt()) } }
+        SettingSlider("Coordenada horizontal (X)", "${settings.horizontalOffsetDp} dp", settings.horizontalOffsetDp.toFloat(), -80f..80f) { onUpdate { s -> s.copy(horizontalOffsetDp = it.toInt()) } }
+        SettingSlider("Ancho activo", "${settings.compactWidthDp} dp", settings.compactWidthDp.toFloat(), 116f..198f) { onUpdate { s -> s.copy(compactWidthDp = it.toInt()) } }
+        SettingSlider("Grosor / altura", "${settings.compactHeightDp} dp", settings.compactHeightDp.toFloat(), 24f..40f) { onUpdate { s -> s.copy(compactHeightDp = it.toInt()) } }
+        SettingSlider("Espacio para cámara", "${settings.cameraGapDp} dp", settings.cameraGapDp.toFloat(), 20f..48f) { onUpdate { s -> s.copy(cameraGapDp = it.toInt()) } }
+        SettingSlider("Radio de esquinas", "${settings.expandedCornerDp} dp", settings.expandedCornerDp.toFloat(), 12f..28f) { onUpdate { s -> s.copy(expandedCornerDp = it.toInt()) } }
+    }
+
+    SectionCard(title = "Estética, LED y Android Pro") {
+        SettingToggle("Borde LED de notificación (color por app)", settings.enableEdgeLed) { onUpdate { s -> s.copy(enableEdgeLed = it) } }
+        SettingToggle("Temas dinámicos Material You", settings.enableMaterialYou) { onUpdate { s -> s.copy(enableMaterialYou = it) } }
+        SettingToggle("Animación elástica suave", settings.bouncyAnimation) { onUpdate { s -> s.copy(bouncyAnimation = it) } }
+        SettingToggle("Mostrar portadas (Spotify / YouTube / FLAC)", settings.showCoverArt) { onUpdate { s -> s.copy(showCoverArt = it) } }
+        SettingToggle("Respuesta rápida escrita en chats", settings.enableQuickReply) { onUpdate { s -> s.copy(enableQuickReply = it) } }
+        SettingToggle("Abrir apps en ventana flotante (Pop-up)", settings.enablePopupWindow) { onUpdate { s -> s.copy(enablePopupWindow = it) } }
+        SettingToggle("Bandeja y portapapeles (últimos 5)", settings.enableClipboardShelf) { onUpdate { s -> s.copy(enableClipboardShelf = it) } }
+        SettingToggle("Monitor Gaming (FPS / Temp / RAM)", settings.enableGamingHud) { onUpdate { s -> s.copy(enableGamingHud = it) } }
+        SettingToggle("Multitarea dividida (2 actividades)", settings.allowSplitIsland) { onUpdate { s -> s.copy(allowSplitIsland = it) } }
+        SettingToggle("Puntos de privacidad (cámara / mic)", settings.allowPrivacyDots) { onUpdate { s -> s.copy(allowPrivacyDots = it) } }
+    }
+
+    SectionCard(title = "Gestos personalizados") {
+        ActionSelectorRow(
+            title = "Doble toque",
+            options = listOf("torch" to "Linterna", "dnd" to "No Molestar", "wallet" to "Wallet", "expand" to "Expandir"),
+            selected = settings.doubleTapAction,
+            onSelect = { onUpdate { s -> s.copy(doubleTapAction = it) } }
+        )
+        ActionSelectorRow(
+            title = "Deslizar izq.",
+            options = listOf("hide" to "Ocultar", "dnd" to "No Molestar", "silent" to "Silencio"),
+            selected = settings.swipeLeftAction,
+            onSelect = { onUpdate { s -> s.copy(swipeLeftAction = it) } }
+        )
+    }
+
+    OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+        Icon(Icons.Default.RestartAlt, null, tint = NothingColors.MutedGray, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Restablecer ajustes", color = NothingColors.MutedGray, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun ActionSelectorRow(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, color = NothingColors.OffWhite, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (key, label) ->
+                val active = selected == key
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) NothingColors.NothingRed else Color(0xFF1F1F26))
+                        .clickable { onSelect(key) }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppsTab(settings: IslandSettings, onUpdate: ((IslandSettings) -> IslandSettings) -> Unit) {
+    SectionCard(title = "Mensajes y llamadas") {
+        SettingToggle("WhatsApp (respuesta rápida)", settings.allowWhatsApp) { onUpdate { s -> s.copy(allowWhatsApp = it) } }
+        SettingToggle("Telegram (respuesta rápida)", settings.allowTelegram) { onUpdate { s -> s.copy(allowTelegram = it) } }
+        SettingToggle("Messenger", settings.allowMessenger) { onUpdate { s -> s.copy(allowMessenger = it) } }
+        SettingToggle("Instagram", settings.allowInstagram) { onUpdate { s -> s.copy(allowInstagram = it) } }
+        SettingToggle("Llamadas", settings.allowCalls) { onUpdate { s -> s.copy(allowCalls = it) } }
+        SettingToggle("Otras apps (sin sistema)", settings.allowOtherApps) { onUpdate { s -> s.copy(allowOtherApps = it) } }
+    }
+
+    SectionCard(title = "Inteligencia artificial y clima") {
+        SettingToggle("ChatGPT, Claude, Gemini (estilo Siri)", settings.allowAI) { onUpdate { s -> s.copy(allowAI = it) } }
+        SettingToggle("Clima y pronóstico", settings.allowWeather) { onUpdate { s -> s.copy(allowWeather = it) } }
+    }
+
+    SectionCard(title = "Multimedia y movilidad") {
+        SettingToggle("Spotify y reproductores FLAC/podcasts", settings.allowSpotify) { onUpdate { s -> s.copy(allowSpotify = it) } }
+        SettingToggle("YouTube y YouTube Music", settings.allowYouTube) { onUpdate { s -> s.copy(allowYouTube = it) } }
+        SettingToggle("Google Maps y Waze", settings.allowNavigation) { onUpdate { s -> s.copy(allowNavigation = it) } }
+        SettingToggle("Uber, DiDi, Rappi y Mercado Libre", settings.allowDelivery) { onUpdate { s -> s.copy(allowDelivery = it) } }
+        SettingToggle("Marcadores deportivos", settings.allowSports) { onUpdate { s -> s.copy(allowSports = it) } }
+    }
+
+    SectionCard(title = "Sistema y bloqueo") {
+        SettingToggle("Alertas: Wi-Fi, BT, carga rápida, hotspot, grabadora", settings.allowSystemAlerts) { onUpdate { s -> s.copy(allowSystemAlerts = it) } }
+        SettingToggle("Ocultar contenido en pantalla de bloqueo", settings.hideContentOnLockScreen) { onUpdate { s -> s.copy(hideContentOnLockScreen = it) } }
+    }
+}
+
+@Composable
+private fun PermissionRow(icon: ImageVector, title: String, subtitle: String, granted: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onClick() }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(32.dp).clip(CircleShape).background(if (granted) Color(0xFF0E291A) else Color(0xFF28191A)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = if (granted) Color(0xFF22C55E) else NothingColors.NothingRed, modifier = Modifier.size(16.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = NothingColors.OffWhite, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = NothingColors.MutedGray, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(if (granted) Icons.Default.CheckCircle else Icons.Default.Warning, null, tint = if (granted) Color(0xFF22C55E) else Color(0xFFF59E0B), modifier = Modifier.size(17.dp))
+        Icon(Icons.Default.ChevronRight, null, tint = NothingColors.MutedGray, modifier = Modifier.size(17.dp))
+    }
+}
+
+@Composable
+private fun QuickTestButton(label: String, containerColor: Color, accentDot: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(containerColor)
+            .border(1.dp, accentDot.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(accentDot))
+        Spacer(Modifier.width(5.dp))
+        Text(label, color = NothingColors.OffWhite, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -454,33 +941,23 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(NothingColors.SurfaceDark)
-            .border(1.dp, NothingColors.BorderHairline, RoundedCornerShape(16.dp))
-            .padding(16.dp),
+            .border(1.dp, NothingColors.BorderHairline, RoundedCornerShape(18.dp))
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(title, color = NothingColors.OffWhite, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(title.uppercase(), color = NothingColors.MutedGray, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp)
         content()
     }
 }
 
 @Composable
-private fun SettingSlider(
-    label: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
-) {
+private fun SettingSlider(label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(label, color = NothingColors.OffWhite, fontSize = 13.sp)
-            Text(valueText, color = NothingColors.MutedGray, fontSize = 12.sp)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = NothingColors.OffWhite, fontSize = 12.sp)
+            Text(valueText, color = NothingColors.OffWhite, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
         }
         Slider(
             value = value,
@@ -488,7 +965,8 @@ private fun SettingSlider(
             valueRange = range,
             colors = SliderDefaults.colors(
                 thumbColor = NothingColors.NothingRed,
-                activeTrackColor = NothingColors.NothingRed
+                activeTrackColor = NothingColors.NothingRed,
+                inactiveTrackColor = Color(0xFF282830)
             )
         )
     }
@@ -496,37 +974,28 @@ private fun SettingSlider(
 
 @Composable
 private fun SettingToggle(label: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = NothingColors.OffWhite, fontSize = 13.sp, modifier = Modifier.weight(1f))
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = NothingColors.OffWhite, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
         Switch(
             checked = checked,
             onCheckedChange = onToggle,
-            colors = SwitchDefaults.colors(checkedTrackColor = NothingColors.NothingRed)
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = NothingColors.NothingRed,
+                uncheckedThumbColor = NothingColors.MutedGray,
+                uncheckedTrackColor = Color(0xFF222229)
+            )
         )
     }
 }
 
-private fun createSampleCoverBitmap(
-    startHex: String,
-    endHex: String,
-    label: String,
-    isWide: Boolean = false
-): Bitmap {
+private fun createSampleCoverBitmap(startHex: String, endHex: String, label: String, isWide: Boolean = false): Bitmap {
     val width = if (isWide) 128 else 96
     val height = if (isWide) 84 else 96
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(
-            0f, 0f, width.toFloat(), height.toFloat(),
-            AndroidColor.parseColor(startHex),
-            AndroidColor.parseColor(endHex),
-            Shader.TileMode.CLAMP
-        )
+        shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(), AndroidColor.parseColor(startHex), AndroidColor.parseColor(endHex), Shader.TileMode.CLAMP)
     }
     canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

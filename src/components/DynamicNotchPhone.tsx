@@ -6,12 +6,14 @@ import {
   Bell,
   Bluetooth,
   Check,
+  ClipboardList,
   Clock,
   CornerUpLeft,
   CornerUpRight,
   CreditCard,
   Disc3,
   Flashlight,
+  Gauge,
   Instagram,
   Lock,
   MapPin,
@@ -28,6 +30,8 @@ import {
   ShieldCheck,
   SkipBack,
   SkipForward,
+  Sparkles,
+  Sun,
   Trophy,
   Undo2,
   VolumeX,
@@ -239,6 +243,21 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
       }
       case 'timer':
         return <Clock className="w-3.5 h-3.5 text-[#D71921]" />;
+      case 'ai':
+        return (
+          <span
+            className="w-4 h-4 rounded-full animate-pulse shrink-0"
+            style={{background: 'conic-gradient(from 0deg, #38BDF8, #A855F7, #EC4899, #22D3EE, #38BDF8)'}}
+          />
+        );
+      case 'weather':
+        return <Sun className="w-3.5 h-3.5 text-[#FBBF24]" />;
+      case 'gaming':
+        return <Gauge className="w-3.5 h-3.5 text-[#22C55E]" />;
+      case 'telegram':
+        return <MessageCircle className="w-3.5 h-3.5 text-[#29A9EB]" />;
+      case 'clipboard':
+        return <ClipboardList className="w-3.5 h-3.5 text-[#94A3B8]" />;
       case 'charging':
         return <BatteryCharging className="w-3.5 h-3.5 text-[#16A34A]" />;
       case 'other_app':
@@ -306,8 +325,33 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
       case 'timer':
         inner = <span className="font-mono text-[10px] text-[#F4F4F5] tabular-nums">{formatSec(timerSeconds)}</span>;
         break;
+      case 'ai':
+        inner = (
+          <div className="flex items-end gap-[2px] h-3">
+            {['#38BDF8', '#A855F7', '#EC4899', '#22D3EE'].map((c, idx) => (
+              <span
+                key={idx}
+                className="w-[2px] rounded-full transition-all duration-150"
+                style={{backgroundColor: c, height: `${4 + ((tick + idx * 2) % 4) * 2.2}px`}}
+              />
+            ))}
+          </div>
+        );
+        break;
+      case 'weather':
+        inner = <span className="font-mono text-[10px] font-semibold text-[#FBBF24] tabular-nums">23°</span>;
+        break;
+      case 'gaming':
+        inner = <span className="font-mono text-[9px] font-semibold text-[#22C55E] tabular-nums">120FPS</span>;
+        break;
+      case 'telegram':
+        inner = <span className="text-[10px] font-medium text-[#29A9EB]">TG</span>;
+        break;
+      case 'clipboard':
+        inner = <span className="text-[10px] font-medium text-[#94A3B8]">CLIP</span>;
+        break;
       case 'charging':
-        inner = <span className="font-mono text-[10px] text-[#16A34A] tabular-nums">{batteryPct}%</span>;
+        inner = <span className="font-mono text-[10px] text-[#22C55E] tabular-nums">67W</span>;
         break;
       case 'other_app':
         inner = <span className="text-[10px] font-medium text-[#D4D4D8] truncate max-w-[38px]">{otherAppMsg.app.slice(0, 3)}</span>;
@@ -364,10 +408,11 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
       showToast('Isla restaurada');
       return;
     }
-    if (isIdle) return;
 
     if (expanded) {
       onCollapse();
+    } else if (isIdle) {
+      onToggleExpand();
     } else if (calibration.enableGestures) {
       onToggleExpand();
       showToast('1 toque abre la app · mantén para expandir');
@@ -489,19 +534,102 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
           </div>
         );
 
-      case 'connectivity':
+      case 'ai':
         return (
           <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-full bg-[#162338] flex items-center justify-center shrink-0">
-                <Bluetooth className="w-4 h-4 text-[#60A5FA]" />
-              </div>
+              <span
+                className="w-9 h-9 rounded-full shrink-0 animate-spin"
+                style={{
+                  background: 'conic-gradient(from 0deg, #38BDF8, #A855F7, #EC4899, #22D3EE, #38BDF8)',
+                  animationDuration: '4s',
+                }}
+              />
               <div>
-                <div className="text-xs font-semibold text-[#F4F4F5]">Ear (2) conectados</div>
-                <div className="text-[11px] text-[#9CA3AF]">Audio Bluetooth · Estuche 92%</div>
+                <div className="text-xs font-semibold text-[#F4F4F5] flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-[#A855F7]" /> Gemini · ChatGPT
+                </div>
+                <div className="text-[11px] text-[#9CA3AF]">Escuchando voz en tiempo real...</div>
               </div>
             </div>
-            <span className="font-mono text-sm font-semibold text-[#60A5FA] tabular-nums">84%</span>
+            <button type="button" onClick={onDismissActive} className="p-1 text-[#71717A] hover:text-white"><X className="w-3.5 h-3.5" /></button>
+          </div>
+        );
+
+      case 'weather':
+        return (
+          <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-full bg-[#2D220D] flex items-center justify-center shrink-0">
+                <Sun className="w-5 h-5 text-[#FBBF24]" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#F4F4F5]">Ciudad de México</div>
+                <div className="text-[11px] text-[#9CA3AF]">Soleado · Máx 26° / Mín 13°</div>
+              </div>
+            </div>
+            <span className="font-mono text-lg font-bold text-[#FBBF24] tabular-nums">23°</span>
+          </div>
+        );
+
+      case 'gaming':
+        return (
+          <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="rounded-lg bg-[#1A1A20] py-1.5">
+                <div className="font-mono text-xs font-bold text-[#22C55E]">120</div>
+                <div className="text-[9px] text-[#9CA3AF]">FPS</div>
+              </div>
+              <div className="rounded-lg bg-[#1A1A20] py-1.5">
+                <div className="font-mono text-xs font-bold text-[#F59E0B]">37.8°C</div>
+                <div className="text-[9px] text-[#9CA3AF]">TEMP</div>
+              </div>
+              <div className="rounded-lg bg-[#1A1A20] py-1.5">
+                <div className="font-mono text-xs font-bold text-[#38BDF8]">54%</div>
+                <div className="text-[9px] text-[#9CA3AF]">RAM</div>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'telegram':
+        return (
+          <div className="flex items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-[#0F2636] flex items-center justify-center shrink-0">
+                <MessageCircle className="w-4 h-4 text-[#29A9EB]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F4F4F5] truncate">Telegram · Canal Android</div>
+                <div className="text-[11px] text-[#9CA3AF] truncate">Nueva actualización v1.1.0 lista</div>
+              </div>
+            </div>
+            <button type="button" onClick={onDismissActive} className="p-1 text-[#71717A] hover:text-white"><X className="w-3.5 h-3.5" /></button>
+          </div>
+        );
+
+      case 'clipboard':
+        return (
+          <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
+            <div className="text-[10px] font-mono text-[#9CA3AF] uppercase">Portapapeles · Últimos 5</div>
+            {['https://github.com/nothing-notch', 'Nos vemos hoy a las 7 PM'].map((item) => (
+              <div key={item} className="px-2.5 py-1.5 rounded-lg bg-[#1A1A20] text-[11px] text-[#F4F4F5] truncate">{item}</div>
+            ))}
+          </div>
+        );
+
+      case 'connectivity':
+        return (
+          <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-semibold text-[#F4F4F5]">Ear (2) conectados</div>
+              <Bluetooth className="w-3.5 h-3.5 text-[#60A5FA]" />
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="rounded-lg bg-[#1A1A20] py-1"><div className="font-mono text-xs font-bold text-[#60A5FA]">92%</div><div className="text-[9px] text-[#9CA3AF]">IZQ (L)</div></div>
+              <div className="rounded-lg bg-[#1A1A20] py-1"><div className="font-mono text-xs font-bold text-[#60A5FA]">88%</div><div className="text-[9px] text-[#9CA3AF]">DER (R)</div></div>
+              <div className="rounded-lg bg-[#1A1A20] py-1"><div className="font-mono text-xs font-bold text-[#22C55E]">64%</div><div className="text-[9px] text-[#9CA3AF]">ESTUCHE</div></div>
+            </div>
           </div>
         );
 
