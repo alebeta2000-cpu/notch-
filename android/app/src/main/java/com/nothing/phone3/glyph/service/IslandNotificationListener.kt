@@ -248,7 +248,8 @@ class IslandNotificationListener : NotificationListenerService() {
             title: String,
             subtitle: String,
             type: IslandActivityType = IslandActivityType.SYSTEM_ALERT,
-            batteryLevel: Int = -1
+            batteryLevel: Int = -1,
+            durationMs: Long = 4500L
         ) {
             val current = _islandState.value
             if (!current.settings.allowSystemAlerts) return
@@ -276,7 +277,7 @@ class IslandNotificationListener : NotificationListenerService() {
                     eventSeq = state.eventSeq + 1L
                 )
             }
-            scheduleAutoHide(4500L)
+            scheduleAutoHide(durationMs.coerceAtLeast(0L))
         }
 
         fun hideBySwipe(side: Int) {
