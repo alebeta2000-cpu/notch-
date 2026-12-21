@@ -1890,32 +1890,34 @@ class IslandNotificationListener : NotificationListenerService() {
         null
     }
 
-    private fun extractNotificationLargeIcon(notification: Notification): Bitmap? = try {
-        val extras = notification.extras
-        val picture = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            extras?.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            extras?.getParcelable(Notification.EXTRA_PICTURE) as? Bitmap
+    private fun extractNotificationLargeIcon(notification: Notification): Bitmap? {
+        return try {
+            val extras = notification.extras
+            val picture = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras?.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras?.getParcelable(Notification.EXTRA_PICTURE) as? Bitmap
+            }
+            if (picture != null && !picture.isRecycled) {
+                return scaleBitmap(picture, 160)
+            }
+            val largeBigObj: android.os.Parcelable? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras?.getParcelable(Notification.EXTRA_LARGE_ICON_BIG, android.os.Parcelable::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras?.getParcelable(Notification.EXTRA_LARGE_ICON_BIG) as? android.os.Parcelable
+            }
+            when (largeBigObj) {
+                is Bitmap -> if (!largeBigObj.isRecycled) return scaleBitmap(largeBigObj, 160)
+                is Icon -> largeBigObj.loadDrawable(this)?.let { return drawableToBitmap(it) }
+            }
+            val icon: Icon? = notification.getLargeIcon()
+            val drawable: Drawable? = icon?.loadDrawable(this)
+            drawable?.let { drawableToBitmap(it) }
+        } catch (_: Exception) {
+            null
         }
-        if (picture != null && !picture.isRecycled) {
-            return scaleBitmap(picture, 160)
-        }
-        val largeBigObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            extras?.getParcelable(Notification.EXTRA_LARGE_ICON_BIG, android.os.Parcelable::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            extras?.getParcelable(Notification.EXTRA_LARGE_ICON_BIG)
-        }
-        when (largeBigObj) {
-            is Bitmap -> if (!largeBigObj.isRecycled) return scaleBitmap(largeBigObj, 160)
-            is Icon -> largeBigObj.loadDrawable(this)?.let { return drawableToBitmap(it) }
-        }
-        val icon: Icon? = notification.getLargeIcon()
-        val drawable: Drawable? = icon?.loadDrawable(this)
-        drawable?.let { drawableToBitmap(it) }
-    } catch (_: Exception) {
-        null
     }
 
     private fun drawableToBitmap(drawable: Drawable): Bitmap? {
