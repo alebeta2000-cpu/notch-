@@ -1130,21 +1130,45 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                             }
                         } else {
                             val currentState = IslandNotificationListener.islandState.value
-                            if (currentState.activeType == IslandActivityType.IDLE && currentState.settings.showJellyBounceOnIdleTap) {
-                                triggerHapticPulse()
-                                IslandNotificationListener.updateState {
-                                    it.copy(
-                                        jellyBounceSeq = it.jellyBounceSeq + 1L,
-                                        isExpanded = true
-                                    )
+                            val isDirectOpenLiveApp = currentState.settings.shortTapOpensApp &&
+                                currentState.activeType in setOf(
+                                    IslandActivityType.SPOTIFY,
+                                    IslandActivityType.YOUTUBE,
+                                    IslandActivityType.MUSIC,
+                                    IslandActivityType.NAVIGATION,
+                                    IslandActivityType.DELIVERY,
+                                    IslandActivityType.CALL,
+                                    IslandActivityType.TIMER,
+                                    IslandActivityType.WORKOUT,
+                                    IslandActivityType.TIKTOK,
+                                    IslandActivityType.AI_ASSISTANT,
+                                    IslandActivityType.DOWNLOAD,
+                                    IslandActivityType.SPORTS,
+                                    IslandActivityType.RECORDER
+                                )
+                            when {
+                                currentState.activeType == IslandActivityType.IDLE && currentState.settings.showJellyBounceOnIdleTap -> {
+                                    triggerHapticPulse()
+                                    IslandNotificationListener.updateState {
+                                        it.copy(
+                                            jellyBounceSeq = it.jellyBounceSeq + 1L,
+                                            isExpanded = true
+                                        )
+                                    }
                                 }
-                            } else {
-                                // Un toque siempre expande con animación elástica estilo iPhone
-                                IslandNotificationListener.updateState { it.copy(isExpanded = true) }
+                                isDirectOpenLiveApp -> {
+                                    // Toque corto estilo iOS: abre directamente la app activa
+                                    triggerHapticPulse()
+                                    IslandNotificationListener.openActiveApp(ctx)
+                                }
+                                else -> {
+                                    IslandNotificationListener.updateState { it.copy(isExpanded = true) }
+                                }
                             }
                         }
                     },
                     onLongPress = {
+                        triggerHapticPulse()
                         if (state.isSwipedHidden) {
                             IslandNotificationListener.restoreFromSwipe()
                         } else {
@@ -1153,19 +1177,32 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                     },
                     onSwipe = { direction ->
                         if (!state.settings.allowGestures) return@NothingIslandRoot
-                        if (direction < 0 && state.settings.swipeLeftAction != "hide" && !state.isSwipedHidden) {
-                            executeConfiguredAction(state.settings.swipeLeftAction)
-                            return@NothingIslandRoot
-                        }
                         if (state.isSwipedHidden) {
                             if (direction != state.swipeHiddenSide) {
                                 IslandNotificationListener.restoreFromSwipe()
                             }
-                        } else if (state.activeType != IslandActivityType.IDLE) {
+                            return@NothingIslandRoot
+                        }
+                        // Si hay 2 tareas activas (isla dividida), deslizar intercambia cuál es la principal
+                        if (state.settings.allowSplitIsland && state.secondary != null && !state.isExpanded) {
+                            triggerHapticPulse()
+                            IslandNotificationListener.swapSecondaryActivity()
+                            return@NothingIslandRoot
+                        }
+                        if (direction < 0 && state.settings.swipeLeftAction != "hide") {
+                            executeConfiguredAction(state.settings.swipeLeftAction)
+                            return@NothingIslandRoot
+                        }
+                        if (state.activeType != IslandActivityType.IDLE) {
                             IslandNotificationListener.hideBySwipe(direction)
                         }
                     },
                     onSwapSecondary = { IslandNotificationListener.swapSecondaryActivity() },
+                    onSwapSecondaryExpand = {
+                        triggerHapticPulse()
+                        IslandNotificationListener.swapSecondaryActivity()
+                        IslandNotificationListener.updateState { it.copy(isExpanded = true) }
+                    },
                     onDismiss = {
                         setOverlayFocusable(false)
                         IslandNotificationListener.clearActiveNotification()
@@ -1474,6 +1511,7 @@ fun NothingIslandRoot(
     onLongPress: () -> Unit,
     onSwipe: (Int) -> Unit,
     onSwapSecondary: () -> Unit,
+    onSwapSecondaryExpand: () -> Unit = onSwapSecondary,
     onDismiss: () -> Unit,
     onToggleCallMute: () -> Unit,
     onEndCall: () -> Unit,
@@ -1538,12 +1576,14 @@ fun NothingIslandRoot(
                 showCoverArt = settings.showCoverArt,
                 showBorder = settings.showBorder,
                 materialAccent = materialAccent,
-                onClick = onSwapSecondary
+                onClick = onSwapSecondary,
+                onLongClick = onSwapSecondaryExpand
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SecondaryActivityBubble(
     secondary: SecondaryActivity,
@@ -1551,7 +1591,8 @@ private fun SecondaryActivityBubble(
     showCoverArt: Boolean,
     showBorder: Boolean,
     materialAccent: Color?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = onClick
 ) {
     val accent = accentColorFor(secondary.type, secondary.navDirection, materialAccent)
     val cover = if (showCoverArt) secondary.coverArt else null
@@ -1561,8 +1602,11 @@ private fun SecondaryActivityBubble(
             .size(heightDp.dp)
             .clip(CircleShape)
             .background(Color.Black)
-            .border(1.dp, if (showBorder) accent.copy(alpha = 0.6f) else Color.Transparent, CircleShape)
-            .clickable { onClick() },
+            .border(1.dp, if (showBorder) accent.copy(alpha = 0.65f) else Color.Transparent, CircleShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (cover != null && IslandNotificationListener.isMediaType(secondary.type)) {
@@ -1636,6 +1680,9 @@ fun NothingIslandCapsule(
         )
     }
 
+    // Declarar showUnlockFlash ANTES de targetCompactWidth (corrige error de compilación Kotlin)
+    var showUnlockFlash by remember { mutableStateOf(false) }
+
     val safeCameraGapDp = settings.cameraGapDp.coerceIn(26, 52)
     val targetCompactWidth = when {
         state.isSwipedHidden -> 50.dp
@@ -1670,7 +1717,6 @@ fun NothingIslandCapsule(
     val pulseScaleY = remember { Animatable(1f) }
     val dropletOffsetY = remember { Animatable(0f) }
     val swallowProgress = remember { Animatable(0f) }
-    var showUnlockFlash by remember { mutableStateOf(false) }
 
     // Rebote elástico en eventos nuevos
     LaunchedEffect(state.eventSeq) {
@@ -2563,8 +2609,11 @@ private fun CompactActiveRow(
                 }
 
                 if (showPrivacyDots) {
-                    if (state.privacyCamActive || state.privacyMicActive) {
-                        Box(Modifier.size(5.dp).clip(CircleShape).background(NothingColors.NothingRed))
+                    if (state.privacyCamActive) {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFF22C55E)))
+                    }
+                    if (state.privacyMicActive) {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFF97316)))
                     }
                 }
             }
@@ -2879,9 +2928,11 @@ private fun ExpandedIslandContent(
 
     LaunchedEffect(state.isPlaying, state.mediaUpdateRealtimeMs, state.title, state.activeType) {
         nowMs = SystemClock.elapsedRealtime()
-        while ((state.isPlaying && isMedia) || state.activeType == IslandActivityType.CALL) {
-            delay(1000L)
-            nowMs = SystemClock.elapsedRealtime()
+        if ((state.isPlaying && isMedia && state.mediaUpdateRealtimeMs > 0L) || state.activeType == IslandActivityType.CALL) {
+            while (true) {
+                delay(1000L)
+                nowMs = SystemClock.elapsedRealtime()
+            }
         }
     }
     LaunchedEffect(state.activeType, state.timerRunning, state.timerRemainingSec) {
@@ -2893,9 +2944,12 @@ private fun ExpandedIslandContent(
         }
     }
 
+    // Congelar estrictamente la barra de tiempo cuando el reproductor está en pausa
     val livePosMs = if (isMedia && state.isPlaying && state.mediaUpdateRealtimeMs > 0L) {
         state.mediaPositionMs + (nowMs - state.mediaUpdateRealtimeMs).coerceAtLeast(0L)
-    } else state.mediaPositionMs
+    } else {
+        state.mediaPositionMs
+    }
     val clampedPosMs = if (state.mediaDurationMs > 0L) livePosMs.coerceIn(0L, state.mediaDurationMs) else livePosMs.coerceAtLeast(0L)
     val isChat = state.activeType == IslandActivityType.WHATSAPP ||
         state.activeType == IslandActivityType.TELEGRAM ||

@@ -767,7 +767,6 @@ private fun HomeTab(
                 }
             }
         }
-        val homeCtx = LocalContext.current
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QuickTestButton("Amazon ETA", Color(0xFF281D0D), Color(0xFFFB923C), Modifier.weight(1f)) {
                 IslandNotificationListener.updateState {
@@ -1318,6 +1317,7 @@ private fun AppsTab(settings: IslandSettings, onUpdate: ((IslandSettings) -> Isl
 
     SectionCard(title = "Sistema y bloqueo") {
         SettingToggle("Alertas: Wi-Fi, BT, Audífonos 3D, carga, linterna", settings.allowSystemAlerts) { onUpdate { s -> s.copy(allowSystemAlerts = it) } }
+        SettingToggle("Toque corto abre la app (mantener expande)", settings.shortTapOpensApp) { onUpdate { s -> s.copy(shortTapOpensApp = it) } }
         SettingToggle("Efecto gelatina al tocar la isla vacía", settings.showJellyBounceOnIdleTap) { onUpdate { s -> s.copy(showJellyBounceOnIdleTap = it) } }
         SettingToggle("Ocultar contenido en pantalla de bloqueo", settings.hideContentOnLockScreen) { onUpdate { s -> s.copy(hideContentOnLockScreen = it) } }
         ActionSelectorRow(

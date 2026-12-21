@@ -135,7 +135,8 @@ data class IslandSettings(
     val hideContentOnLockScreen: Boolean = false,
     val weatherReminderMinutes: Int = 15, // 0=off, 10, 15, 30, 60
     val showJellyBounceOnIdleTap: Boolean = true,
-    val torchIntensityLevel: Int = 1
+    val torchIntensityLevel: Int = 1,
+    val shortTapOpensApp: Boolean = true
 )
 
 data class IslandState(

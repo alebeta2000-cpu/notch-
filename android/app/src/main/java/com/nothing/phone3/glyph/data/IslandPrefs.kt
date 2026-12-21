@@ -71,7 +71,8 @@ class IslandPrefs(context: Context) {
         hideContentOnLockScreen = prefs.getBoolean("hideContentOnLockScreen", false),
         weatherReminderMinutes = prefs.getInt("weatherReminderMinutes", 15),
         showJellyBounceOnIdleTap = prefs.getBoolean("showJellyBounceOnIdleTap", true),
-        torchIntensityLevel = prefs.getInt("torchIntensityLevel", 1)
+        torchIntensityLevel = prefs.getInt("torchIntensityLevel", 1),
+        shortTapOpensApp = prefs.getBoolean("shortTapOpensApp", true)
     )
 
     fun save(settings: IslandSettings) {
@@ -130,6 +131,7 @@ class IslandPrefs(context: Context) {
             .putInt("weatherReminderMinutes", settings.weatherReminderMinutes)
             .putBoolean("showJellyBounceOnIdleTap", settings.showJellyBounceOnIdleTap)
             .putInt("torchIntensityLevel", settings.torchIntensityLevel)
+            .putBoolean("shortTapOpensApp", settings.shortTapOpensApp)
             .apply()
     }
 

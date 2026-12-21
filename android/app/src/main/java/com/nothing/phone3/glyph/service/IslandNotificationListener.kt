@@ -1342,27 +1342,37 @@ class IslandNotificationListener : NotificationListenerService() {
                     // Ignorar si expiró
                 }
                 val nextPlaying = !currentlyPlaying
-                activeMediaSnapshot = activeMediaSnapshot?.copy(
-                    isPlaying = nextPlaying,
-                    lastUpdateRealtimeMs = now
-                )
                 _islandState.update {
-                    val elapsed = if (currentlyPlaying && it.mediaUpdateRealtimeMs > 0L) {
+                    val elapsed = if (it.isPlaying && it.mediaUpdateRealtimeMs > 0L) {
                         (now - it.mediaUpdateRealtimeMs).coerceAtLeast(0L)
                     } else 0L
+                    val frozenPos = (it.mediaPositionMs + elapsed).let { p ->
+                        if (it.mediaDurationMs > 0L) p.coerceIn(0L, it.mediaDurationMs) else p.coerceAtLeast(0L)
+                    }
+                    activeMediaSnapshot = activeMediaSnapshot?.copy(
+                        isPlaying = nextPlaying,
+                        positionMs = frozenPos,
+                        lastUpdateRealtimeMs = if (nextPlaying) now else 0L
+                    )
                     it.copy(
                         isPlaying = nextPlaying,
-                        mediaPositionMs = (it.mediaPositionMs + elapsed).let { p ->
-                            if (it.mediaDurationMs > 0L) p.coerceAtMost(it.mediaDurationMs) else p
-                        },
-                        mediaUpdateRealtimeMs = now
+                        mediaPositionMs = frozenPos,
+                        mediaUpdateRealtimeMs = if (nextPlaying) now else 0L
                     )
                 }
             } else {
                 _islandState.update {
+                    val nextPlaying = !it.isPlaying
+                    val elapsed = if (it.isPlaying && it.mediaUpdateRealtimeMs > 0L) {
+                        (now - it.mediaUpdateRealtimeMs).coerceAtLeast(0L)
+                    } else 0L
+                    val frozenPos = (it.mediaPositionMs + elapsed).let { p ->
+                        if (it.mediaDurationMs > 0L) p.coerceIn(0L, it.mediaDurationMs) else p.coerceAtLeast(0L)
+                    }
                     it.copy(
-                        isPlaying = !it.isPlaying,
-                        mediaUpdateRealtimeMs = now
+                        isPlaying = nextPlaying,
+                        mediaPositionMs = frozenPos,
+                        mediaUpdateRealtimeMs = if (nextPlaying) now else 0L
                     )
                 }
             }
@@ -1826,6 +1836,9 @@ class IslandNotificationListener : NotificationListenerService() {
             }
         }
 
+        val safePos = position.coerceAtLeast(0L).let { p ->
+            if (duration > 0L) p.coerceAtMost(duration) else p
+        }
         val snapshot = MediaSnapshot(
             type = type,
             packageName = pkg,
@@ -1834,9 +1847,12 @@ class IslandNotificationListener : NotificationListenerService() {
             artist = subtitle,
             coverArt = coverArt,
             isPlaying = playing,
-            positionMs = position.coerceAtLeast(0L),
+            positionMs = safePos,
             durationMs = duration.coerceAtLeast(0L),
-            lastUpdateRealtimeMs = now,
+            lastUpdateRealtimeMs = if (playing) {
+                val reported = playback?.lastPositionUpdateTime ?: 0L
+                if (reported in 1L..now) reported else now
+            } else 0L,
             contentIntent = contentIntent ?: activeMediaSnapshot?.contentIntent
         )
         activeMediaSnapshot = snapshot
@@ -2191,14 +2207,14 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val isNavigation = category == Notification.CATEGORY_NAVIGATION || pkg in NAV_PACKAGES
         val isDelivery = pkg in DELIVERY_PACKAGES || ((isAmazonPkg || isMercadoLibrePkg) && hasDeliveryKeyword) || hasDeliveryKeyword
-        val isWorkout = category == Notification.CATEGORY_WORKOUT ||
+        val isWorkout = category == "workout" ||
             WORKOUT_KEYWORDS.any { pkg.contains(it) } ||
             ((lowerCombined.contains("entrenamiento") || lowerCombined.contains("carrera en curso")) && WORKOUT_DIST_REGEX.containsMatchIn(combined))
         val isTikTok = isTikTokPackage(pkg)
         val isSpotify = isSpotifyPackage(pkg)
         val isYouTube = isYouTubePackage(pkg)
         val isMedia = category == Notification.CATEGORY_TRANSPORT
-        val isAlarmOrTimer = category == Notification.CATEGORY_ALARM || category == Notification.CATEGORY_STOPWATCH || pkg.contains("clock") || pkg.contains("deskclock")
+        val isAlarmOrTimer = category == Notification.CATEGORY_ALARM || category == "stopwatch" || pkg.contains("clock") || pkg.contains("deskclock")
         val isRecorder = pkg.contains("recorder") || pkg.contains("voicerecorder") || lowerCombined.contains("grabando audio")
         val isHotspot = lowerCombined.contains("hotspot") || lowerCombined.contains("punto de acceso") || lowerCombined.contains("zona wi-fi")
         val isAI = AI_KEYWORDS.any { pkg.contains(it) }
