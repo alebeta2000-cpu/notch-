@@ -12,6 +12,7 @@ import {
   CornerUpRight,
   CreditCard,
   Disc3,
+  Dumbbell,
   ExternalLink,
   Flashlight,
   Gauge,
@@ -23,6 +24,7 @@ import {
   Moon,
   Music2,
   Navigation,
+  Package,
   Pause,
   Phone,
   PhoneOff,
@@ -280,6 +282,12 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         return <Gauge className="w-3.5 h-3.5 text-[#38BDF8]" />;
       case 'password':
         return <KeyRound className="w-3.5 h-3.5 text-[#E4E4E7]" />;
+      case 'amazon':
+        return <Package className="w-3.5 h-3.5 text-[#FB923C]" />;
+      case 'mercadolibre':
+        return <Package className="w-3.5 h-3.5 text-[#FACC15]" />;
+      case 'workout':
+        return <Dumbbell className="w-3.5 h-3.5 text-[#22C55E]" />;
       case 'charging':
         return <BatteryCharging className="w-3.5 h-3.5 text-[#16A34A]" />;
       case 'other_app':
@@ -304,7 +312,16 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
         inner = <span className="text-[10px] font-medium text-[#E1306C]">IG</span>;
         break;
       case 'call':
-        inner = <span className="font-mono text-[10px] text-[#16A34A] tabular-nums">{callAnswered ? formatSec(callSeconds) : 'TEL'}</span>;
+        inner = <span className="font-mono text-[10px] text-[#16A34A] tabular-nums">{callAnswered ? formatSec(callSeconds) : 'ENTR.'}</span>;
+        break;
+      case 'amazon':
+        inner = <span className="font-mono text-[10px] font-semibold text-[#FB923C] tabular-nums">20:00</span>;
+        break;
+      case 'mercadolibre':
+        inner = <span className="font-mono text-[10px] font-semibold text-[#FACC15] tabular-nums">15-18h</span>;
+        break;
+      case 'workout':
+        inner = <span className="font-mono text-[10px] font-semibold text-[#22C55E] tabular-nums">{formatSec(tick % 3600)}</span>;
         break;
       case 'music':
       case 'youtube': {
@@ -738,6 +755,51 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
           </div>
         );
 
+      case 'amazon':
+      case 'mercadolibre': {
+        const isAmz = activity === 'amazon';
+        const activeStage = isAmz ? 2 : 1;
+        const accent = isAmz ? '#FB923C' : '#FACC15';
+        const stages = ['Ped', 'Env', 'Rep', 'Ent'];
+        return (
+          <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono uppercase" style={{color: accent}}>{isAmz ? 'Amazon · En reparto' : 'Mercado Libre · En camino'}</div>
+                <div className="text-xs font-semibold text-[#F4F4F5] truncate">{isAmz ? 'Llega hoy antes de las 20:00' : 'Llega entre 15:00 y 18:00'}</div>
+              </div>
+              <button type="button" onClick={onDismissActive} aria-label="Cerrar" className="w-6 h-6 rounded-full bg-[#141418] border border-[#292930] flex items-center justify-center text-[#9CA3AF] shrink-0"><X className="w-3 h-3" /></button>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {stages.map((st, idx) => (
+                <div key={st} className="flex flex-col items-center gap-1">
+                  <span className="w-full h-1 rounded-full" style={{backgroundColor: idx <= activeStage ? accent : '#26262E'}} />
+                  <span className={`font-mono text-[9px] ${idx <= activeStage ? 'text-[#F4F4F5]' : 'text-[#71717A]'}`}>{st}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+
+      case 'workout':
+        return (
+          <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[10px] font-mono text-[#22C55E] uppercase">Ejercicio · Correr</div>
+                <div className="font-mono text-lg font-bold text-[#F4F4F5] tabular-nums leading-none mt-0.5">{formatSec(124 + (tick % 600))}</div>
+              </div>
+              <button type="button" onClick={onDismissActive} aria-label="Cerrar" className="w-6 h-6 rounded-full bg-[#141418] border border-[#292930] flex items-center justify-center text-[#9CA3AF]"><X className="w-3 h-3" /></button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="rounded-lg bg-[#141418] border border-[#26262B] py-1"><div className="font-mono text-[11px] font-bold text-[#22C55E]">2.4 km</div><div className="text-[9px] text-[#9CA3AF]">DIST</div></div>
+              <div className="rounded-lg bg-[#141418] border border-[#26262B] py-1"><div className="font-mono text-[11px] font-bold text-[#FB923C]">148</div><div className="text-[9px] text-[#9CA3AF]">KCAL</div></div>
+              <div className="rounded-lg bg-[#141418] border border-[#26262B] py-1"><div className="font-mono text-[11px] font-bold text-[#F4F4F5]">Offline</div><div className="text-[9px] text-[#9CA3AF]">MODO</div></div>
+            </div>
+          </div>
+        );
+
       case 'connectivity':
         return (
           <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
@@ -841,25 +903,34 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
 
       case 'call':
         return (
-          <div className="flex items-center justify-between gap-3" onClick={(e) => e.stopPropagation()}>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#F4F4F5] truncate">{hideSensitive ? 'Llamada entrante' : 'Carl · Móvil'}</div>
-              <div className="text-[11px] font-mono text-[#16A34A] tabular-nums">{callAnswered ? `En curso · ${formatSec(callSeconds)}` : 'Llamando...'}</div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {callAnswered ? (
-                <button type="button" onClick={onMuteCall} aria-label="Silenciar" className={`w-8 h-8 rounded-full flex items-center justify-center ${callMuted ? 'bg-[#F4F4F5] text-black' : 'bg-[#1F1F26] text-white'}`}>
-                  <VolumeX className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <button type="button" onClick={onAnswerCall} aria-label="Contestar" className="w-8 h-8 rounded-full bg-[#16A34A] text-white flex items-center justify-center">
-                  <Check className="w-4 h-4" />
-                </button>
+          <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono text-[#25D366] uppercase">WhatsApp</div>
+                <div className="text-xs font-semibold text-[#F4F4F5] truncate">{hideSensitive ? 'Llamada entrante' : 'Armando'}</div>
+                <div className="text-[11px] font-mono text-[#9CA3AF] tabular-nums">{callAnswered ? `En llamada · ${formatSec(callSeconds)}` : 'Llamada entrante'}</div>
+              </div>
+              {callAnswered && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button type="button" onClick={onMuteCall} aria-label="Silenciar" className={`w-8 h-8 rounded-full flex items-center justify-center ${callMuted ? 'bg-[#F4F4F5] text-black' : 'bg-[#1F1F26] text-white'}`}>
+                    <VolumeX className="w-3.5 h-3.5" />
+                  </button>
+                  <button type="button" onClick={onEndCall} aria-label="Colgar" className="w-8 h-8 rounded-full bg-[#D71921] text-white flex items-center justify-center">
+                    <PhoneOff className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               )}
-              <button type="button" onClick={onEndCall} aria-label="Colgar" className="w-8 h-8 rounded-full bg-[#D71921] text-white flex items-center justify-center">
-                <PhoneOff className="w-3.5 h-3.5" />
-              </button>
             </div>
+            {!callAnswered && (
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={onEndCall} className="py-1.5 rounded-xl bg-[#D71921] text-white text-xs font-semibold flex items-center justify-center gap-1.5">
+                  <PhoneOff className="w-3.5 h-3.5" /> Rechazar
+                </button>
+                <button type="button" onClick={onAnswerCall} className="py-1.5 rounded-xl bg-[#16A34A] text-white text-xs font-semibold flex items-center justify-center gap-1.5">
+                  <Check className="w-3.5 h-3.5" /> Contestar
+                </button>
+              </div>
+            )}
           </div>
         );
 
@@ -948,11 +1019,10 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#D71921] shrink-0" />
-                  <span className="font-mono text-xs font-bold text-[#F4F4F5] tabular-nums">16:24</span>
-                  <span className="font-mono text-[9px] text-[#9CA3AF] uppercase">WI-FI · {batteryPct}%</span>
+                  <span className="font-mono text-lg font-bold text-[#F4F4F5] tabular-nums leading-none">16:24</span>
                 </div>
-                <div className="font-mono text-[9px] text-[#71717A] uppercase mt-0.5">
-                  {isMono ? 'FOCUS · MONOCROMO' : 'NOTHING OS · v1.4.0'}
+                <div className="font-mono text-[9.5px] text-[#9CA3AF] uppercase mt-1">
+                  LUN 21 DIC · WI-FI · <span className="text-[#F4F4F5] font-semibold">{batteryPct}%</span>
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -975,25 +1045,6 @@ export const DynamicNotchPhone: React.FC<DynamicNotchPhoneProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </div>
-            <div className="grid grid-cols-4 gap-1.5">
-              {(
-                [
-                  {id: 'clipboard', label: 'Stash'},
-                  {id: 'pomodoro', label: 'Focus'},
-                  {id: 'telemetry', label: 'Stats'},
-                  {id: 'password', label: 'Clave'},
-                ] as const
-              ).map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  onClick={() => onSelectActivity(chip.id)}
-                  className="py-1.5 rounded-lg bg-[#15151A] border border-[#282830] text-[10px] font-mono text-[#F4F4F5] hover:border-[#3E3E48]"
-                >
-                  {chip.label}
-                </button>
-              ))}
             </div>
           </div>
         );

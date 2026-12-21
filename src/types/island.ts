@@ -23,6 +23,9 @@ export type IslandActivity =
   | 'pomodoro'
   | 'telemetry'
   | 'password'
+  | 'amazon'
+  | 'mercadolibre'
+  | 'workout'
   | 'other_app';
 
 export type NavDirection = 'straight' | 'right' | 'left' | 'uturn' | 'arrive';

@@ -7,6 +7,7 @@ import {
   Clock,
   CreditCard,
   Disc3,
+  Dumbbell,
   ExternalLink,
   Gauge,
   Instagram,
@@ -16,6 +17,7 @@ import {
   MessageCircle,
   Music2,
   Navigation,
+  Package,
   Phone,
   PlaySquare,
   RotateCcw,
@@ -55,7 +57,10 @@ const LIVE_ACTIVITIES: {
   {id: 'music', label: 'Spotify', icon: Disc3},
   {id: 'youtube', label: 'YouTube', icon: PlaySquare},
   {id: 'tiktok', label: 'TikTok', icon: Music2},
-  {id: 'call', label: 'Llamada', icon: Phone},
+  {id: 'call', label: 'Llamada WA', icon: Phone},
+  {id: 'amazon', label: 'Amazon ETA', icon: Package},
+  {id: 'mercadolibre', label: 'Mercado Libre', icon: Package},
+  {id: 'workout', label: 'Ejercicio', icon: Dumbbell},
   {id: 'timer', label: 'Temporizador', icon: Clock},
   {id: 'sports', label: 'Deportes', icon: Trophy},
   {id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle},
@@ -290,7 +295,7 @@ export const IslandControlsPanel: React.FC<IslandControlsPanelProps> = ({
         <div className="pt-2 border-t border-[#26262B] flex items-start gap-2.5 text-xs text-[#9CA3AF]">
           <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
           <p className="leading-relaxed">
-            La app Android v1.4.0 incluye animación al abrir cada app, tarjeta limpia con botón de IA y sin textos recortados, Monochrome Focus, Pomodoro 25m con barra ambiental, detección offline (Maps/OTP/guías/enlaces), Stash, Telemetría, generador de claves offline y Air Wave por proximidad.
+            La app Android v1.6.0 incluye portadas reales en YouTube, iconos reales al abrir apps (Facebook, WhatsApp, etc.), efecto gota estilo iPhone al cerrar apps, expansión al encender y contracción al apagar pantalla, auto-ocultado en videos/películas (vertical u horizontal), tarjeta limpia de reloj y Gestor de IA.
           </p>
         </div>
       </div>

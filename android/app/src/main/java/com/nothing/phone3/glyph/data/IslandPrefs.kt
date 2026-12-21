@@ -50,6 +50,7 @@ class IslandPrefs(context: Context) {
         allowCalls = prefs.getBoolean("allowCalls", true),
         allowNavigation = prefs.getBoolean("allowNavigation", true),
         allowDelivery = prefs.getBoolean("allowDelivery", true),
+        allowWorkout = prefs.getBoolean("allowWorkout", true),
         allowSports = prefs.getBoolean("allowSports", true),
         allowAI = prefs.getBoolean("allowAI", true),
         allowWeather = prefs.getBoolean("allowWeather", true),
@@ -63,6 +64,9 @@ class IslandPrefs(context: Context) {
         } else {
             prefs.getBoolean("touchSafeMode", false)
         },
+        hideInFullscreenVideo = prefs.getBoolean("hideInFullscreenVideo", true),
+        showQuickToolsInIdle = prefs.getBoolean("showQuickToolsInIdle", false),
+        preferredAI = prefs.getString("preferredAI", "auto") ?: "auto",
         allowOtherApps = prefs.getBoolean("allowOtherApps", true),
         hideContentOnLockScreen = prefs.getBoolean("hideContentOnLockScreen", false)
     )
@@ -105,6 +109,7 @@ class IslandPrefs(context: Context) {
             .putBoolean("allowCalls", settings.allowCalls)
             .putBoolean("allowNavigation", settings.allowNavigation)
             .putBoolean("allowDelivery", settings.allowDelivery)
+            .putBoolean("allowWorkout", settings.allowWorkout)
             .putBoolean("allowSports", settings.allowSports)
             .putBoolean("allowAI", settings.allowAI)
             .putBoolean("allowWeather", settings.allowWeather)
@@ -114,6 +119,9 @@ class IslandPrefs(context: Context) {
             .putBoolean("allowGestures", settings.allowGestures)
             .putBoolean("touchSafeMode", settings.touchSafeMode)
             .putBoolean("v13_camera_migrated", true)
+            .putBoolean("hideInFullscreenVideo", settings.hideInFullscreenVideo)
+            .putBoolean("showQuickToolsInIdle", settings.showQuickToolsInIdle)
+            .putString("preferredAI", settings.preferredAI)
             .putBoolean("allowOtherApps", settings.allowOtherApps)
             .putBoolean("hideContentOnLockScreen", settings.hideContentOnLockScreen)
             .apply()

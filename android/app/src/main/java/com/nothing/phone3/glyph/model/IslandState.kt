@@ -33,6 +33,8 @@ enum class IslandActivityType {
     TELEMETRY,
     PASSWORD_GEN,
     CONTEXTUAL_ACTION,
+    WORKOUT,
+    APP_CLOSE,
     APP_NOTIFICATION
 }
 
@@ -115,6 +117,7 @@ data class IslandSettings(
     val allowCalls: Boolean = true,
     val allowNavigation: Boolean = true,
     val allowDelivery: Boolean = true,
+    val allowWorkout: Boolean = true,
     val allowSports: Boolean = true,
     val allowAI: Boolean = true,
     val allowWeather: Boolean = true,
@@ -123,6 +126,9 @@ data class IslandSettings(
     val allowSplitIsland: Boolean = true,
     val allowGestures: Boolean = true,
     val touchSafeMode: Boolean = false,
+    val hideInFullscreenVideo: Boolean = true,
+    val showQuickToolsInIdle: Boolean = false,
+    val preferredAI: String = "auto", // "auto", "gemini", "chatgpt", "claude", "perplexity", "copilot", "deepseek", "grok"
     val allowOtherApps: Boolean = true,
     val hideContentOnLockScreen: Boolean = false
 )
@@ -147,13 +153,24 @@ data class IslandState(
     // Llamadas
     val callStartRealtimeMs: Long = 0L,
     val callMuted: Boolean = false,
+    val callIncoming: Boolean = false,
+    val canAnswerCall: Boolean = false,
     // Temporizador / Grabadora
     val timerRemainingSec: Int = 0,
     val timerRunning: Boolean = false,
-    // Navegación GPS y Entregas (Google Maps, Waze, Uber, DiDi, Rappi, Mercado Libre)
+    // Navegación GPS y Entregas (Google Maps, Waze, Uber, DiDi, Rappi, Amazon, Mercado Libre)
     val navDirection: NavTurnDirection = NavTurnDirection.STRAIGHT,
     val navDistance: String = "",
     val navEta: String = "",
+    val deliveryEtaText: String = "",
+    val deliveryStage: Int = 0,
+    // Modo Ejercicio / Actividad (automático desde apps fitness u offline integrado)
+    val workoutMode: String = "Correr",
+    val workoutElapsedSec: Int = 0,
+    val workoutRunning: Boolean = false,
+    val workoutKcal: Int = 0,
+    val workoutDistance: String = "",
+    val workoutHeartRate: String = "",
     // Marcadores deportivos
     val scoreHome: String = "",
     val scoreAway: String = "",
@@ -201,7 +218,10 @@ data class IslandState(
     val swipeHiddenSide: Int = 1, // -1 izquierda, 1 derecha
     val contentIntent: PendingIntent? = null,
     val isDeviceLocked: Boolean = false,
+    val isFullscreenHidden: Boolean = false,
     val quickDrawerOpen: Boolean = false,
     val eventSeq: Long = 0L,
+    val dropletSeq: Long = 0L,
+    val screenWakeSeq: Long = 0L,
     val settings: IslandSettings = IslandSettings()
 )

@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -88,6 +89,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DoNotDisturbOn
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LocalShipping
@@ -220,6 +222,8 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     private var isViewLaidOut: Boolean = false
     private var isShuttingDown = false
     private val powerVisible = mutableStateOf(false)
+    private val isFullscreenHidden = mutableStateOf(false)
+    private var isLandscapeMode = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -293,6 +297,9 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                         }
                         cur.activeType == IslandActivityType.POMODORO -> {
                             IslandNotificationListener.togglePomodoro()
+                        }
+                        cur.activeType == IslandActivityType.WORKOUT -> {
+                            IslandNotificationListener.toggleWorkout()
                         }
                         IslandNotificationListener.isTransientType(cur.activeType) -> {
                             IslandNotificationListener.clearActiveNotification()
@@ -393,6 +400,23 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                         subtitle = if (pct >= 0) "Te queda $pct%" else "Conecta el cargador",
                         batteryLevel = pct
                     )
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    // Al apagar pantalla: contraer la isla suavemente hasta convertirse en un punto mínimo
+                    powerVisible.value = false
+                    IslandNotificationListener.updateState { it.copy(isExpanded = false, isDeviceLocked = true) }
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    // Al encender/desbloquear pantalla: extender la isla suavemente hacia ambos lados
+                    if (!isShuttingDown) {
+                        powerVisible.value = true
+                        IslandNotificationListener.updateState {
+                            it.copy(
+                                isDeviceLocked = intent.action == Intent.ACTION_SCREEN_ON,
+                                screenWakeSeq = it.screenWakeSeq + 1L
+                            )
+                        }
+                    }
                 }
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> {
                     if (!hasSeenInitialRinger) {
@@ -611,6 +635,9 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                 addAction(Intent.ACTION_BATTERY_CHANGED)
                 addAction(Intent.ACTION_POWER_CONNECTED)
                 addAction(Intent.ACTION_BATTERY_LOW)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
                 addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
                 addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
                 addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
@@ -752,8 +779,8 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val notification = Notification.Builder(this, channelId)
-            .setContentTitle("Nothing Notch v1.4.0 activo")
-            .setContentText("App Launch, Focus, Stash, contextual offline y IA")
+            .setContentTitle("Nothing Notch v1.6.0 activo")
+            .setContentText("Animaciones gota iPhone, portadas YouTube, modo cine y Gestor de IA")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -883,6 +910,9 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             setContent {
                 val state by IslandNotificationListener.islandState.collectAsState()
                 val visible by powerVisible
+                val fsHidden by isFullscreenHidden
+                val hideForVideo = state.settings.hideInFullscreenVideo && fsHidden && state.activeType != IslandActivityType.CALL
+                val effectivePowerVisible = visible && !hideForVideo
                 val ctx = LocalContext.current
                 val materialAccent = if (state.settings.enableMaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     dynamicDarkColorScheme(ctx).primary
@@ -890,7 +920,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
 
                 NothingIslandRoot(
                     state = state,
-                    powerVisible = visible,
+                    powerVisible = effectivePowerVisible,
                     safeCompactMaxDp = safeCompactMaxDp,
                     materialAccent = materialAccent,
                     onTap = {
@@ -1003,11 +1033,38 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             }
         }
 
-        // Disparar animación de encendido (extensión suave desde la cámara frontal)
+        // Detectar modo pantalla completa / video inmersivo (vertical u horizontal)
+        isLandscapeMode = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        view.setOnApplyWindowInsetsListener { _, winInsets ->
+            val statusHidden = !winInsets.isVisible(WindowInsets.Type.statusBars())
+            val navHidden = !winInsets.isVisible(WindowInsets.Type.navigationBars())
+            val hidden = isLandscapeMode || (statusHidden && navHidden)
+            if (isFullscreenHidden.value != hidden) {
+                isFullscreenHidden.value = hidden
+                IslandNotificationListener.updateState { it.copy(isFullscreenHidden = hidden, isExpanded = if (hidden) false else it.isExpanded) }
+            }
+            winInsets
+        }
+
+        // Disparar animación de encendido (extensión suave hacia ambos lados)
         mainHandler.post {
             if (!isShuttingDown) {
                 powerVisible.value = true
+                IslandNotificationListener.updateState { it.copy(screenWakeSeq = it.screenWakeSeq + 1L) }
             }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        isLandscapeMode = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val hidden = isLandscapeMode || isFullscreenHidden.value
+        if (isFullscreenHidden.value != hidden) {
+            isFullscreenHidden.value = hidden
+            IslandNotificationListener.updateState { it.copy(isFullscreenHidden = hidden, isExpanded = if (hidden) false else it.isExpanded) }
+        }
+        if (isLandscapeMode && IslandNotificationListener.islandState.value.isExpanded) {
+            IslandNotificationListener.updateState { it.copy(isExpanded = false) }
         }
     }
 
@@ -1050,7 +1107,30 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             }
         }
 
-        // Watchdog anti-llamada fantasma: si terminó el audio de WhatsApp/llamada, limpia la isla solo
+        // Monitor de pantalla completa / video vertical u horizontal cada 850ms (respaldo Nothing OS)
+        serviceScope.launch {
+            while (true) {
+                delay(850L)
+                val wm = windowManager ?: continue
+                val cfgLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                isLandscapeMode = cfgLandscape
+                val mInsets = try { wm.currentWindowMetrics.windowInsets } catch (_: Exception) { null }
+                val barsHidden = mInsets != null &&
+                    (!mInsets.isVisible(WindowInsets.Type.statusBars()) || !mInsets.isVisible(WindowInsets.Type.navigationBars()))
+                val nextHidden = cfgLandscape || barsHidden
+                if (isFullscreenHidden.value != nextHidden) {
+                    isFullscreenHidden.value = nextHidden
+                    IslandNotificationListener.updateState {
+                        it.copy(
+                            isFullscreenHidden = nextHidden,
+                            isExpanded = if (nextHidden) false else it.isExpanded
+                        )
+                    }
+                }
+            }
+        }
+
+        // Watchdog anti-llamada fantasma: solo limpia si NO existe notificación CallStyle viva ni audio activo
         serviceScope.launch {
             var idleChecks = 0
             while (true) {
@@ -1062,7 +1142,8 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
                     val inAudioCall = mode == AudioManager.MODE_IN_CALL ||
                         mode == AudioManager.MODE_IN_COMMUNICATION ||
                         mode == AudioManager.MODE_RINGTONE
-                    if (!inAudioCall && elapsed > 4000L) {
+                    val hasLiveNotif = IslandNotificationListener.hasLiveCallNotification(s.packageName)
+                    if (!inAudioCall && !hasLiveNotif && elapsed > 5000L) {
                         idleChecks++
                         if (idleChecks >= 2) {
                             idleChecks = 0
@@ -1266,35 +1347,40 @@ fun NothingIslandCapsule(
     val isAI = state.activeType == IslandActivityType.AI_ASSISTANT
     val compactHeightDp = settings.compactHeightDp.coerceIn(24, 40)
 
-    // Animación de encendido/apagado: nace desde la cámara frontal y se retrae a ella al apagar
+    // Animación de encendido/apagado: se extiende ampliamente hacia los lados al encender y se contrae a un punto al apagar
     val powerProgress by animateFloatAsState(
         targetValue = if (powerVisible) 1f else 0f,
         animationSpec = if (powerVisible) {
-            spring(dampingRatio = 0.72f, stiffness = 290f)
+            spring(dampingRatio = 0.66f, stiffness = 260f)
         } else {
-            tween(durationMillis = 260)
+            tween(durationMillis = 240)
         },
         label = "powerProgress"
     )
 
-    // Curva mecánica estilo dial Nothing OS a 120Hz (nítida y sin gelatina)
+    // Curva elástica fluida estilo iPhone Dynamic Island (con rebote sutil en gota)
     val springSpecDp = when {
         !settings.bouncyAnimation -> spring<androidx.compose.ui.unit.Dp>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         )
         state.isExpanded -> spring<androidx.compose.ui.unit.Dp>(
-            dampingRatio = 0.82f,
-            stiffness = 420f
+            dampingRatio = 0.72f,
+            stiffness = 380f
+        )
+        state.activeType == IslandActivityType.APP_CLOSE -> spring<androidx.compose.ui.unit.Dp>(
+            dampingRatio = 0.56f,
+            stiffness = 460f
         )
         else -> spring<androidx.compose.ui.unit.Dp>(
-            dampingRatio = 0.88f,
-            stiffness = 540f
+            dampingRatio = 0.76f,
+            stiffness = 440f
         )
     }
 
     val targetCompactWidth = when {
         state.isSwipedHidden -> 50.dp
+        state.activeType == IslandActivityType.APP_CLOSE -> 64.dp
         showDefaultBar -> {
             val extra = (if (settings.defaultBarShowBattery) 34 else 0) + (if (settings.defaultBarShowBluetooth) 16 else 0)
             minOf(136 + extra, safeCompactMaxDp + 24).dp
@@ -1302,11 +1388,11 @@ fun NothingIslandCapsule(
         isIdle -> settings.idleWidthDp.coerceIn(32, 96).dp
         state.activeType == IslandActivityType.GAMING -> minOf(210, safeCompactMaxDp + 20).dp
         state.activeType == IslandActivityType.APP_LAUNCH -> minOf(196, safeCompactMaxDp + 18).dp
-        state.activeType == IslandActivityType.POMODORO -> minOf(178, safeCompactMaxDp + 10).dp
+        state.activeType == IslandActivityType.POMODORO || state.activeType == IslandActivityType.WORKOUT -> minOf(178, safeCompactMaxDp + 10).dp
         else -> minOf(settings.compactWidthDp.coerceIn(116, 198), safeCompactMaxDp).dp
     }
     val desiredWidth = if (state.isExpanded && !state.isSwipedHidden) 334.dp else targetCompactWidth
-    val effectiveTargetWidth = lerp(28.dp, desiredWidth, powerProgress.coerceIn(0f, 1.04f))
+    val effectiveTargetWidth = lerp(18.dp, desiredWidth, powerProgress.coerceIn(0f, 1.05f))
     val targetCorner = if (state.isExpanded && !state.isSwipedHidden) {
         settings.expandedCornerDp.coerceIn(14, 28).dp
     } else {
@@ -1316,18 +1402,49 @@ fun NothingIslandCapsule(
     val animatedWidth by animateDpAsState(targetValue = effectiveTargetWidth, animationSpec = springSpecDp, label = "islandW")
     val animatedCorner by animateDpAsState(targetValue = targetCorner, animationSpec = springSpecDp, label = "islandR")
 
-    val pulseScale = remember { Animatable(1f) }
+    val pulseScaleX = remember { Animatable(1f) }
+    val pulseScaleY = remember { Animatable(1f) }
+    val dropletOffsetY = remember { Animatable(0f) }
+
+    // Rebote elástico en eventos nuevos
     LaunchedEffect(state.eventSeq) {
         if (state.eventSeq > 0L && !state.isExpanded && !isIdle && powerVisible) {
-            pulseScale.snapTo(0.95f)
-            pulseScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f)
-            )
+            pulseScaleX.snapTo(0.92f)
+            pulseScaleY.snapTo(0.92f)
+            pulseScaleX.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 460f))
+            pulseScaleY.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 460f))
         }
     }
 
-    // Animación de pulso iridiscente estilo Siri / LED de borde
+    // Efecto gota líquida estilo iPhone al cerrar app hacia arriba
+    LaunchedEffect(state.dropletSeq) {
+        if (state.dropletSeq > 0L && powerVisible) {
+            pulseScaleX.snapTo(0.76f)
+            pulseScaleY.snapTo(1.36f)
+            dropletOffsetY.snapTo(10f)
+            pulseScaleX.animateTo(1.14f, tween(90))
+            pulseScaleY.animateTo(0.84f, tween(90))
+            dropletOffsetY.animateTo(-3f, tween(110))
+            pulseScaleX.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 440f))
+            pulseScaleY.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 440f))
+            dropletOffsetY.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 400f))
+        }
+    }
+
+    // Efecto extensión lateral limpia al encender pantalla
+    LaunchedEffect(state.screenWakeSeq) {
+        if (state.screenWakeSeq > 0L && powerVisible) {
+            pulseScaleX.snapTo(0.65f)
+            pulseScaleY.snapTo(0.9f)
+            pulseScaleX.animateTo(1f, spring(dampingRatio = 0.64f, stiffness = 280f))
+            pulseScaleY.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 340f))
+        }
+    }
+
+    val isMono = settings.monochromeFocus
+    val privacyAlert = settings.allowPrivacyDots && (state.privacyCamActive || state.privacyMicActive)
+    // Solo animar pulso iridiscente cuando realmente hay IA, privacidad o actividad reproduciéndose (NO cuando está quieto/pausado)
+    val shouldAnimateLed = !isIdle && (isAI || privacyAlert || (isMedia && state.isPlaying) || (settings.enableEdgeLed && !showDefaultBar && !isMedia))
     val infiniteTransition = rememberInfiniteTransition(label = "led")
     val siriShift by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -1335,20 +1452,19 @@ fun NothingIslandCapsule(
         animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
         label = "siri"
     )
+    val effectiveShift = if (shouldAnimateLed) siriShift else 0.25f
 
-    val isMono = settings.monochromeFocus
-    val privacyAlert = settings.allowPrivacyDots && (state.privacyCamActive || state.privacyMicActive)
     val hideSensitive = state.isDeviceLocked && settings.hideContentOnLockScreen
     val accentColor = accentColorFor(state.activeType, state.navDirection, materialAccent, monochrome = isMono)
     val shape = RoundedCornerShape(animatedCorner)
-    val coverBitmap = if (settings.showCoverArt) state.coverArt else null
+    val coverBitmap = if (settings.showCoverArt || state.activeType == IslandActivityType.APP_LAUNCH || state.activeType == IslandActivityType.APP_CLOSE) state.coverArt else null
     val showPomodoroRing = state.pomodoroRunning || state.activeType == IslandActivityType.POMODORO
     val pomodoroProgress = if (state.pomodoroTotalSec > 0) {
         (state.pomodoroRemainingSec.toFloat() / state.pomodoroTotalSec.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
     val borderBrush: Brush = when {
-        privacyAlert -> SolidColor(NothingColors.NothingRed.copy(alpha = 0.65f + (siriShift * 0.30f)))
+        privacyAlert -> SolidColor(NothingColors.NothingRed.copy(alpha = 0.65f + (effectiveShift * 0.30f)))
         isMono -> SolidColor(if (state.isExpanded) Color(0xFF3E3E46) else if (isIdle && !showDefaultBar) Color.Transparent else Color(0xFF2D2D35))
         isAI -> Brush.linearGradient(
             colors = listOf(
@@ -1357,15 +1473,16 @@ fun NothingIslandCapsule(
                 Color(0xFFEC4899),
                 Color(0xFF22D3EE)
             ),
-            start = Offset(siriShift * 300f, 0f),
-            end = Offset((1f - siriShift) * 300f + 120f, 80f)
+            start = Offset(effectiveShift * 300f, 0f),
+            end = Offset((1f - effectiveShift) * 300f + 120f, 80f)
         )
         !settings.showBorder -> SolidColor(Color.Transparent)
         state.isSwipedHidden -> SolidColor(Color(0xFF2B2B33))
         state.isExpanded -> SolidColor(if (settings.enableEdgeLed) accentColor.copy(alpha = 0.42f) else Color(0xFF2D2D36))
         showDefaultBar -> SolidColor(Color(0xFF2A2A32))
         isIdle -> SolidColor(Color.Transparent)
-        settings.enableEdgeLed -> SolidColor(accentColor.copy(alpha = 0.38f + (siriShift * 0.30f)))
+        isMedia && !state.isPlaying -> SolidColor(Color(0xFF2C2C34))
+        settings.enableEdgeLed -> SolidColor(accentColor.copy(alpha = 0.38f + (effectiveShift * 0.30f)))
         else -> SolidColor(accentColor.copy(alpha = 0.25f))
     }
 
@@ -1373,8 +1490,9 @@ fun NothingIslandCapsule(
         modifier = Modifier
             .graphicsLayer {
                 alpha = powerProgress.coerceIn(0f, 1f)
-                scaleX = pulseScale.value
-                scaleY = pulseScale.value
+                scaleX = pulseScaleX.value
+                scaleY = pulseScaleY.value
+                translationY = dropletOffsetY.value
             }
             .width(animatedWidth)
             .widthIn(max = 346.dp)
@@ -1383,7 +1501,7 @@ fun NothingIslandCapsule(
             .border(if (isAI && !isMono) 1.5.dp else 1.dp, borderBrush, shape)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
     ) {
-        if (powerProgress < 0.25f) return@Box
+        if (powerProgress < 0.12f) return@Box
 
         Box(
             modifier = Modifier
@@ -1475,8 +1593,15 @@ fun NothingIslandCapsule(
         }
         }
 
-        // Anillo/barra de progreso ambiental Pomodoro en el borde inferior de la isla
-        if (showPomodoroRing && !state.isSwipedHidden) {
+        // Barra ambiental inferior para Focus Pomodoro o Ejercicio activo
+        val showWorkoutBar = !showPomodoroRing && (state.workoutRunning || state.activeType == IslandActivityType.WORKOUT)
+        if ((showPomodoroRing || showWorkoutBar) && !state.isSwipedHidden) {
+            val barProgress = if (showPomodoroRing) pomodoroProgress else ((state.workoutElapsedSec % 60) / 60f).coerceIn(0.06f, 1f)
+            val barColor = when {
+                isMono -> NothingColors.OffWhite
+                showWorkoutBar -> Color(0xFF22C55E)
+                else -> NothingColors.NothingRed
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -1486,9 +1611,9 @@ fun NothingIslandCapsule(
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(pomodoroProgress)
+                        .fillMaxWidth(barProgress)
                         .height(2.dp)
-                        .background(if (isMono) NothingColors.OffWhite else NothingColors.NothingRed)
+                        .background(barColor)
                 )
             }
         }
@@ -1575,55 +1700,72 @@ private fun IdleStatusCard(
     val clockText = remember { formatClock() }
     val isMono = state.settings.monochromeFocus
 
-    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        // Cabecera limpia sin saturación: hora + red/batería + icono directo de IA + cerrar (×)
+    val dateLabel = remember {
+        SimpleDateFormat("EEE d MMM", Locale("es", "ES")).format(Date()).uppercase()
+    }
+    val aiLabel = when (state.settings.preferredAI.lowercase()) {
+        "gemini" -> "Gemini"
+        "chatgpt" -> "ChatGPT"
+        "claude" -> "Claude"
+        "perplexity" -> "Perplexity"
+        "copilot" -> "Copilot"
+        "deepseek" -> "DeepSeek"
+        "grok" -> "Grok"
+        else -> "IA"
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Tarjeta limpia estilo Nothing OS: hora grande + fecha + Wi-Fi/batería + icono directo de IA + cerrar (×)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(NothingColors.NothingRed))
                     Text(
                         text = clockText,
                         color = NothingColors.OffWhite,
-                        fontSize = 13.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.sp
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = dateLabel,
+                        color = NothingColors.MutedGray,
+                        fontSize = 9.5.sp,
                         fontFamily = FontFamily.Monospace,
                         letterSpacing = 0.8.sp
                     )
+                    Text("·", color = NothingColors.MutedGray.copy(alpha = 0.6f), fontSize = 9.5.sp)
                     Text(
                         text = state.networkTypeLabel.uppercase(),
                         color = NothingColors.MutedGray,
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.8.sp
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace
                     )
                     if (state.batteryLevel >= 0) {
+                        Text("·", color = NothingColors.MutedGray.copy(alpha = 0.6f), fontSize = 9.5.sp)
                         Text(
                             text = "${state.batteryLevel}%",
-                            color = if (state.isCharging && !isMono) Color(0xFF22C55E) else NothingColors.MutedGray,
-                            fontSize = 9.sp,
+                            color = if (state.isCharging && !isMono) Color(0xFF22C55E) else NothingColors.OffWhite,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace
                         )
                     }
                 }
-                Text(
-                    text = if (isMono) "FOCUS · MONOCROMO" else "NOTHING OS · LISTO",
-                    color = NothingColors.MutedGray.copy(alpha = 0.78f),
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 0.8.sp,
-                    maxLines = 1
-                )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Acceso directo pequeño a la IA instalada (Gemini / ChatGPT / Claude / etc.)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                // Acceso directo pequeño al gestor de IA elegido por el usuario
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF16161B))
                         .border(1.dp, if (isMono) Color(0xFF3E3E46) else Color(0x66A855F7), CircleShape)
@@ -1635,16 +1777,15 @@ private fun IdleStatusCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = "Abrir IA",
+                        contentDescription = aiLabel,
                         tint = if (isMono) NothingColors.OffWhite else Color(0xFFD8B4FE),
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
-                // Botón de cierre limpio (evita choques de texto)
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF141418))
                         .border(1.dp, Color(0xFF292930), CircleShape)
@@ -1655,63 +1796,67 @@ private fun IdleStatusCard(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Cerrar",
                         tint = NothingColors.MutedGray,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
         }
 
-        // 4 accesos cortos de 1 palabra (nunca se cortan)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            QuickChip("Stash", Modifier.weight(1f)) {
-                IslandNotificationListener.updateState {
-                    it.copy(
-                        activeType = IslandActivityType.CLIPBOARD,
-                        appLabel = "Stash",
-                        title = "Bolsillo y portapapeles",
-                        isExpanded = true,
-                        eventSeq = it.eventSeq + 1L
-                    )
+        // Opcional (desactivado por defecto para vista limpia de reloj)
+        if (state.settings.showQuickToolsInIdle) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                QuickChip("Stash", Modifier.weight(1f)) {
+                    IslandNotificationListener.updateState {
+                        it.copy(
+                            activeType = IslandActivityType.CLIPBOARD,
+                            appLabel = "Stash",
+                            title = "Bolsillo y portapapeles",
+                            isExpanded = true,
+                            eventSeq = it.eventSeq + 1L
+                        )
+                    }
+                }
+                QuickChip(if (state.pomodoroRunning) "Pausa" else "Focus", Modifier.weight(1f)) {
+                    if (state.pomodoroRunning) IslandNotificationListener.togglePomodoro()
+                    else IslandNotificationListener.startPomodoro(25)
+                }
+                QuickChip("Gym", Modifier.weight(1f), active = state.workoutRunning) {
+                    if (state.workoutRunning) {
+                        IslandNotificationListener.updateState {
+                            it.copy(activeType = IslandActivityType.WORKOUT, isExpanded = true, eventSeq = it.eventSeq + 1L)
+                        }
+                    } else IslandNotificationListener.startWorkout("Correr")
+                }
+                QuickChip("Stats", Modifier.weight(1f)) {
+                    IslandNotificationListener.updateState {
+                        it.copy(
+                            activeType = IslandActivityType.TELEMETRY,
+                            appLabel = "Telemetría",
+                            title = "Pocket Telemetry",
+                            isExpanded = true,
+                            eventSeq = it.eventSeq + 1L
+                        )
+                    }
                 }
             }
-            QuickChip(if (state.pomodoroRunning) "Pausa" else "Focus", Modifier.weight(1f)) {
-                if (state.pomodoroRunning) {
-                    IslandNotificationListener.togglePomodoro()
-                } else {
-                    IslandNotificationListener.startPomodoro(25)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                QuickChip("Clave", Modifier.weight(1f)) {
+                    IslandNotificationListener.generateAndCopyPassword(ctx)
                 }
-            }
-            QuickChip("Stats", Modifier.weight(1f)) {
-                IslandNotificationListener.updateState {
-                    it.copy(
-                        activeType = IslandActivityType.TELEMETRY,
-                        appLabel = "Telemetría",
-                        title = "Pocket Telemetry",
-                        isExpanded = true,
-                        eventSeq = it.eventSeq + 1L
-                    )
+                QuickChip(if (isMono) "Color" else "Mono", Modifier.weight(1f), active = isMono) {
+                    IslandNotificationListener.updateSettings(ctx) {
+                        it.copy(monochromeFocus = !it.monochromeFocus)
+                    }
                 }
-            }
-            QuickChip(if (isMono) "Color" else "Mono", Modifier.weight(1f), active = isMono) {
-                IslandNotificationListener.updateSettings(ctx) {
-                    it.copy(monochromeFocus = !it.monochromeFocus)
+                QuickChip("DND", Modifier.weight(1f), onClick = onToggleDnd)
+                QuickChip("Ajustes", Modifier.weight(1f)) {
+                    onDismiss()
+                    try {
+                        ctx.startActivity(Intent(ctx, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        })
+                    } catch (_: Exception) {}
                 }
-            }
-        }
-
-        // Barra inferior minimalista: Clave offline, DND, Ajustes
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            QuickChip("Clave", Modifier.weight(1f)) {
-                IslandNotificationListener.generateAndCopyPassword(ctx)
-            }
-            QuickChip("DND", Modifier.weight(1f), onClick = onToggleDnd)
-            QuickChip("Ajustes", Modifier.weight(1f)) {
-                onDismiss()
-                try {
-                    ctx.startActivity(Intent(ctx, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    })
-                } catch (_: Exception) {}
             }
         }
     }
@@ -1788,13 +1933,22 @@ private fun CompactActiveRow(
             when {
                 isAI -> SiriOrb(sizeDp = 16)
                 state.activeType == IslandActivityType.TIKTOK -> TikTokGlyphIcon(sizeDp = 16)
+                (state.activeType == IslandActivityType.APP_LAUNCH || state.activeType == IslandActivityType.APP_CLOSE) && coverBitmap != null -> Image(
+                    bitmap = coverBitmap.asImageBitmap(),
+                    contentDescription = state.appLabel,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = coverFilter,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                )
                 coverBitmap != null && isMedia -> Image(
                     bitmap = coverBitmap.asImageBitmap(),
                     contentDescription = "Portada",
                     contentScale = ContentScale.Crop,
                     colorFilter = coverFilter,
                     modifier = Modifier
-                        .size(width = if (isYouTube) 22.dp else 18.dp, height = 18.dp)
+                        .size(width = if (isYouTube) 24.dp else 18.dp, height = 18.dp)
                         .clip(RoundedCornerShape(if (isYouTube) 4.dp else 9.dp))
                         .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(if (isYouTube) 4.dp else 9.dp))
                 )
@@ -1802,13 +1956,16 @@ private fun CompactActiveRow(
             }
         }
 
-        if (state.activeType != IslandActivityType.GAMING && state.activeType != IslandActivityType.APP_LAUNCH) {
+        if (state.activeType != IslandActivityType.GAMING && state.activeType != IslandActivityType.APP_LAUNCH && state.activeType != IslandActivityType.APP_CLOSE) {
             Spacer(modifier = Modifier.width(cameraGapDp.dp))
         }
 
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 when {
+                    state.activeType == IslandActivityType.APP_CLOSE -> {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(NothingColors.NothingRed))
+                    }
                     state.activeType == IslandActivityType.APP_LAUNCH -> {
                         Text(
                             text = state.appLabel.take(10).uppercase().ifBlank { "APP" },
@@ -1828,6 +1985,15 @@ private fun CompactActiveRow(
                             fontFamily = FontFamily.Monospace
                         )
                     }
+                    state.activeType == IslandActivityType.WORKOUT -> {
+                        Text(
+                            text = formatSec(state.workoutElapsedSec),
+                            color = accentColor,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                     state.activeType == IslandActivityType.TELEMETRY -> {
                         Text(
                             text = "${state.batteryLevel}% · ${state.ramUsedPct}%",
@@ -1842,7 +2008,13 @@ private fun CompactActiveRow(
                         Text("CLAVE", color = accentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     }
                     state.activeType == IslandActivityType.TIKTOK -> TikTokWaveBars()
-                    isMedia -> MiniEqualizer(color = accentColor, isPlaying = state.isPlaying)
+                    isMedia -> {
+                        if (state.isPlaying) {
+                            MiniEqualizer(color = accentColor, isPlaying = true)
+                        } else {
+                            Icon(Icons.Default.Pause, "Pausado", tint = NothingColors.MutedGray, modifier = Modifier.size(12.dp))
+                        }
+                    }
                     isAI -> {
                         val aiShort = state.aiProvider.ifBlank { "IA" }.take(7)
                         Text(aiShort, color = if (state.settings.monochromeFocus) NothingColors.OffWhite else Color(0xFFD8B4FE), fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
@@ -1862,13 +2034,25 @@ private fun CompactActiveRow(
                         )
                     }
                     state.activeType == IslandActivityType.CALL -> {
-                        val elapsedSec = if (state.callStartRealtimeMs > 0L) ((callNowMs - state.callStartRealtimeMs) / 1000L).coerceAtLeast(0L) else 0L
-                        Text(formatSec(elapsedSec.toInt()), color = accentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        if (state.callIncoming) {
+                            Text("ENTRANTE", color = accentColor, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        } else {
+                            val elapsedSec = if (state.callStartRealtimeMs > 0L) ((callNowMs - state.callStartRealtimeMs) / 1000L).coerceAtLeast(0L) else 0L
+                            Text(formatSec(elapsedSec.toInt()), color = accentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
                     }
                     state.activeType == IslandActivityType.TIMER || state.activeType == IslandActivityType.RECORDER -> {
                         Text(formatSec(timerSec), color = accentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     }
-                    state.activeType == IslandActivityType.NAVIGATION || state.activeType == IslandActivityType.DELIVERY -> {
+                    state.activeType == IslandActivityType.DELIVERY -> {
+                        val shortEta = state.deliveryEtaText.replace("antes de las ", "", ignoreCase = true)
+                            .replace("llega hoy ", "", ignoreCase = true)
+                            .ifBlank { state.navEta }
+                            .ifBlank { state.navDistance }
+                            .ifBlank { "ENVÍO" }
+                        Text(shortEta.take(7), color = accentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
+                    }
+                    state.activeType == IslandActivityType.NAVIGATION -> {
                         val shortNav = state.navDistance.ifBlank { state.navEta }.ifBlank { "GPS" }
                         Text(shortNav.take(6), color = accentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
@@ -2036,6 +2220,7 @@ private fun accentColorFor(
         IslandActivityType.INSTAGRAM -> Color(0xFFE1306C)
         IslandActivityType.NAVIGATION -> if (navDir == NavTurnDirection.ARRIVE) Color(0xFF22C55E) else Color(0xFF38BDF8)
         IslandActivityType.DELIVERY -> Color(0xFFFB923C)
+        IslandActivityType.WORKOUT -> Color(0xFF22C55E)
         IslandActivityType.SPORTS -> Color(0xFFF59E0B)
         IslandActivityType.AI_ASSISTANT -> Color(0xFFA855F7)
         IslandActivityType.WEATHER -> Color(0xFFFBBF24)
@@ -2061,6 +2246,7 @@ private fun CompactActivityIcon(
         IslandActivityType.TIKTOK -> TikTokGlyphIcon(sizeDp = 14)
         IslandActivityType.APP_LAUNCH -> Icon(Icons.Default.OpenInNew, "Abrir app", tint = accentColor, modifier = Modifier.size(13.dp))
         IslandActivityType.POMODORO -> Icon(Icons.Default.Timer, "Focus", tint = accentColor, modifier = Modifier.size(13.dp))
+        IslandActivityType.WORKOUT -> Icon(Icons.Default.FitnessCenter, "Ejercicio", tint = accentColor, modifier = Modifier.size(13.dp))
         IslandActivityType.TELEMETRY -> Icon(Icons.Default.Speed, "Telemetría", tint = accentColor, modifier = Modifier.size(13.dp))
         IslandActivityType.PASSWORD_GEN -> Icon(Icons.Default.Lock, "Clave", tint = accentColor, modifier = Modifier.size(13.dp))
         IslandActivityType.YOUTUBE -> Icon(Icons.Default.OndemandVideo, "YouTube", tint = accentColor, modifier = Modifier.size(14.dp))
@@ -2290,12 +2476,16 @@ private fun ExpandedIslandContent(
                     text = when {
                         hideSensitive && !isMedia && state.activeType != IslandActivityType.NAVIGATION -> "Contenido oculto en bloqueo"
                         state.activeType == IslandActivityType.WEATHER -> "${state.weatherTemp} · ${state.weatherCondition.ifBlank { state.subtitle }}"
-                        state.activeType == IslandActivityType.NAVIGATION || state.activeType == IslandActivityType.DELIVERY ->
+                        state.activeType == IslandActivityType.DELIVERY ->
+                            listOf(state.deliveryEtaText.ifBlank { state.navEta }, state.subtitle).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Seguimiento de pedido" }
+                        state.activeType == IslandActivityType.NAVIGATION ->
                             listOf(state.navDistance, state.navEta).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { state.subtitle }
                         state.activeType == IslandActivityType.CALL ->
-                            "En llamada · ${formatSec((((nowMs - state.callStartRealtimeMs).coerceAtLeast(0L)) / 1000L).toInt())}"
+                            if (state.callIncoming) "Llamada entrante" else "En llamada · ${formatSec((((nowMs - state.callStartRealtimeMs).coerceAtLeast(0L)) / 1000L).toInt())}"
                         state.activeType == IslandActivityType.TIMER -> "Restante · ${formatSec(liveTimerSec)}"
                         state.activeType == IslandActivityType.POMODORO -> "Restante · ${formatSec(state.pomodoroRemainingSec)}"
+                        state.activeType == IslandActivityType.WORKOUT ->
+                            if (state.workoutRunning) "En curso · ${formatSec(state.workoutElapsedSec)}" else "Pausado · ${formatSec(state.workoutElapsedSec)}"
                         state.activeType == IslandActivityType.TIKTOK -> state.subtitle.ifBlank { "TikTok · Viendo videos" }
                         state.activeType == IslandActivityType.SPORTS -> state.scoreDetail.ifBlank { state.subtitle }
                         state.activeType == IslandActivityType.PASSWORD_GEN -> "Guardada en tu portapapeles (offline)"
@@ -2526,6 +2716,36 @@ private fun ExpandedIslandContent(
                 }
             }
 
+            state.activeType == IslandActivityType.WORKOUT -> {
+                val modes = listOf("Correr", "Gym", "Ciclismo", "Caminar")
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    modes.forEach { m ->
+                        QuickChip(
+                            label = m,
+                            modifier = Modifier.weight(1f),
+                            active = state.workoutMode.equals(m, ignoreCase = true)
+                        ) {
+                            IslandNotificationListener.startWorkout(m)
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MetricTile("TIEMPO", formatSec(state.workoutElapsedSec), accentColor, Modifier.weight(1f))
+                    MetricTile("KCAL", "${state.workoutKcal}", Color(0xFFFB923C), Modifier.weight(1f))
+                    val thirdLabel = if (state.workoutHeartRate.isNotBlank()) "BPM" else "DIST"
+                    val thirdValue = state.workoutHeartRate.ifBlank { state.workoutDistance.ifBlank { "Offline" } }
+                    MetricTile(thirdLabel, thirdValue, NothingColors.OffWhite, Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickChip(if (state.workoutRunning) "Pausar" else "Reanudar", Modifier.weight(1f), active = !state.workoutRunning) {
+                        IslandNotificationListener.toggleWorkout()
+                    }
+                    QuickChip("Finalizar", Modifier.weight(1f)) {
+                        IslandNotificationListener.stopWorkout()
+                    }
+                }
+            }
+
             state.activeType == IslandActivityType.TELEMETRY -> {
                 val estMin = if (state.batteryLevel >= 0) state.batteryLevel * 5 else 0
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2681,34 +2901,67 @@ private fun ExpandedIslandContent(
             }
 
             state.activeType == IslandActivityType.CALL -> {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (state.callMuted) Color(0xFF3F3F46) else Color(0xFF1F1F26))
-                            .clickable { onToggleCallMute() }
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(if (state.callMuted) Icons.Default.MicOff else Icons.Default.Mic, null, tint = NothingColors.OffWhite, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (state.callMuted) "Silenciado" else "Silenciar", color = NothingColors.OffWhite, fontSize = 12.sp)
+                if (state.callIncoming && state.canAnswerCall) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(NothingColors.NothingRed)
+                                .clickable { onEndCall() }
+                                .padding(vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Rechazar", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF16A34A))
+                                .clickable { IslandNotificationListener.answerCall() }
+                                .padding(vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Contestar", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(NothingColors.NothingRed)
-                            .clickable { onEndCall() }
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Colgar", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (state.callMuted) Color(0xFF3F3F46) else Color(0xFF1F1F26))
+                                .clickable { onToggleCallMute() }
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(if (state.callMuted) Icons.Default.MicOff else Icons.Default.Mic, null, tint = NothingColors.OffWhite, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (state.callMuted) "Silenciado" else "Silenciar", color = NothingColors.OffWhite, fontSize = 12.sp)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(NothingColors.NothingRed)
+                                .clickable { onEndCall() }
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.CallEnd, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Colgar", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -2746,7 +2999,50 @@ private fun ExpandedIslandContent(
                 }
             }
 
-            state.activeType == IslandActivityType.NAVIGATION || state.activeType == IslandActivityType.DELIVERY -> {
+            state.activeType == IslandActivityType.DELIVERY -> {
+                val stages = listOf("Ped", "Env", "Rep", "Ent")
+                val activeStage = state.deliveryStage.coerceIn(0, 3)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    stages.forEachIndexed { idx, label ->
+                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(if (idx <= activeStage) accentColor else Color(0xFF26262E))
+                            )
+                            Text(
+                                text = label,
+                                color = if (idx <= activeStage) NothingColors.OffWhite else NothingColors.MutedGray,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(accentColor.copy(alpha = 0.16f))
+                            .clickable { onOpenApp() }
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.LocalShipping, null, tint = accentColor, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Abrir ${state.appLabel.ifBlank { "pedido" }}", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (state.settings.enablePopupWindow) {
+                        QuickChip("Pop-up", Modifier.width(68.dp), onClick = onOpenPopup)
+                    }
+                }
+            }
+
+            state.activeType == IslandActivityType.NAVIGATION -> {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier

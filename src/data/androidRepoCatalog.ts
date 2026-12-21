@@ -81,7 +81,7 @@ Aplicación nativa ultraligera en **Kotlin + Jetpack Compose** que lleva el **No
     {
       path: 'android/app/src/main/java/com/nothing/phone3/glyph/model/IslandState.kt',
       language: 'kotlin',
-      summary: 'Estados v1.4.0: App Launch, Focus Pomodoro, Telemetry, Password Gen, Monochrome Focus y contextual offline',
+      summary: 'Estados v1.6.0: Gota iPhone al cerrar, iconos reales, portadas YouTube, auto-ocultado en video, reloj limpio y Gestor de IA',
       content: `package com.nothing.phone3.glyph.model
 
 import android.graphics.Bitmap

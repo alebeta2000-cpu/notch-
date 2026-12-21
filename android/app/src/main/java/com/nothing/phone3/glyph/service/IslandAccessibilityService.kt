@@ -4,6 +4,10 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
@@ -30,6 +34,14 @@ class IslandAccessibilityService : AccessibilityService() {
             private set
 
         private val labelCache = ConcurrentHashMap<String, String>()
+        private val iconCache = ConcurrentHashMap<String, Bitmap>()
+
+        private val LAUNCHER_PACKAGES = setOf(
+            "com.nothing.launcher",
+            "com.google.android.apps.nexuslauncher",
+            "com.android.launcher",
+            "com.android.launcher3"
+        )
 
         private val IGNORED_LAUNCHER_PACKAGES = setOf(
             "android",
@@ -177,7 +189,21 @@ class IslandAccessibilityService : AccessibilityService() {
             IslandNotificationListener.clearTikTokIfActive()
         }
 
-        // 4. Micro-animación al abrir cualquier app (estilo Nothing OS)
+        // 4. Efecto de gota estilo iPhone al cerrar una app (deslizar hacia arriba al inicio)
+        val returnedHome = (pkg in LAUNCHER_PACKAGES || pkg.contains("launcher")) &&
+            previousPkg.isNotBlank() &&
+            previousPkg != pkg &&
+            previousPkg !in IGNORED_LAUNCHER_PACKAGES &&
+            !previousPkg.contains("launcher") &&
+            !previousPkg.contains("inputmethod")
+        if (returnedHome) {
+            val prevLabel = resolveLabel(previousPkg)
+            val prevIcon = resolveAppIcon(previousPkg)
+            IslandNotificationListener.triggerAppCloseDroplet(prevLabel, prevIcon)
+            return
+        }
+
+        // 5. Micro-animación con el icono real al abrir cualquier app (Facebook, WhatsApp, etc.)
         if (state.settings.showAppLaunchAnim &&
             pkg != previousPkg &&
             pkg !in IGNORED_LAUNCHER_PACKAGES &&
@@ -185,11 +211,13 @@ class IslandAccessibilityService : AccessibilityService() {
             !pkg.contains("inputmethod") &&
             state.activeType != IslandActivityType.CALL &&
             state.activeType != IslandActivityType.NAVIGATION &&
-            state.activeType != IslandActivityType.POMODORO
+            state.activeType != IslandActivityType.POMODORO &&
+            state.activeType != IslandActivityType.WORKOUT
         ) {
             val appName = resolveLabel(rawPkg)
             if (appName.isNotBlank()) {
-                IslandNotificationListener.showAppLaunchAnimation(rawPkg, appName)
+                val appIcon = resolveAppIcon(rawPkg)
+                IslandNotificationListener.showAppLaunchAnimation(rawPkg, appName, appIcon)
             }
         }
     }
@@ -203,6 +231,26 @@ class IslandAccessibilityService : AccessibilityService() {
                 pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
             }
         }
+
+    private fun resolveAppIcon(pkg: String): Bitmap? {
+        iconCache[pkg]?.let { return it }
+        return try {
+            val drawable: Drawable = packageManager.getApplicationIcon(pkg)
+            val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                Bitmap.createScaledBitmap(drawable.bitmap, 72, 72, true)
+            } else {
+                val out = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                drawable.setBounds(0, 0, canvas.width, canvas.height)
+                drawable.draw(canvas)
+                out
+            }
+            iconCache[pkg] = bmp
+            bmp
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun isAudioInCall(): Boolean = try {
         val am = getSystemService(AudioManager::class.java)

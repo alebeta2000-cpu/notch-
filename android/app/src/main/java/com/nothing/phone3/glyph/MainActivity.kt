@@ -219,7 +219,7 @@ fun NothingIslandControlScreen() {
                         letterSpacing = (-0.5).sp
                     )
                     Text(
-                        text = "v1.4.0 · OFFLINE · NOTHING OS",
+                        text = "v1.6.0 · OFFLINE · NOTHING OS",
                         color = NothingColors.MutedGray,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
@@ -703,8 +703,10 @@ private fun HomeTab(
                         activeType = IslandActivityType.CALL,
                         packageName = "com.whatsapp",
                         appLabel = "WhatsApp",
-                        title = "Llamada WhatsApp",
-                        subtitle = "Marcando...",
+                        title = "Armando",
+                        subtitle = "Llamada entrante",
+                        callIncoming = true,
+                        canAnswerCall = true,
                         callStartRealtimeMs = SystemClock.elapsedRealtime(),
                         isSwipedHidden = false,
                         isExpanded = true,
@@ -715,14 +717,53 @@ private fun HomeTab(
         }
         val homeCtx = LocalContext.current
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuickTestButton("Abrir app", Color(0xFF1A1A20), NothingColors.OffWhite, Modifier.weight(1f)) {
-                IslandNotificationListener.showAppLaunchAnimation("com.spotify.music", "Spotify")
+            QuickTestButton("Amazon ETA", Color(0xFF281D0D), Color(0xFFFB923C), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.DELIVERY,
+                        packageName = "com.amazon.mShop.android.shopping",
+                        appLabel = "Amazon",
+                        title = "Tu paquete llega hoy",
+                        subtitle = "Antes de las 20:00 · En reparto",
+                        deliveryEtaText = "Hoy 20:00",
+                        deliveryStage = 2,
+                        navEta = "Hoy 20:00",
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
+            QuickTestButton("Mercado Libre", Color(0xFF272208), Color(0xFFFACC15), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.DELIVERY,
+                        packageName = "com.mercadolibre",
+                        appLabel = "Mercado Libre",
+                        title = "Envío en camino",
+                        subtitle = "Llega entre 15:00 y 18:00",
+                        deliveryEtaText = "15:00-18:00",
+                        deliveryStage = 1,
+                        navEta = "15:00-18:00",
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("Ejercicio", Color(0xFF0E291A), Color(0xFF22C55E), Modifier.weight(1f)) {
+                IslandNotificationListener.startWorkout("Correr")
             }
             QuickTestButton("Focus 25m", Color(0xFF281214), NothingColors.NothingRed, Modifier.weight(1f)) {
                 IslandNotificationListener.startPomodoro(25)
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("Abrir app", Color(0xFF1A1A20), NothingColors.OffWhite, Modifier.weight(1f)) {
+                IslandNotificationListener.showAppLaunchAnimation("com.spotify.music", "Spotify")
+            }
             QuickTestButton("Telemetría", Color(0xFF0E2233), Color(0xFF38BDF8), Modifier.weight(1f)) {
                 IslandNotificationListener.updateState {
                     it.copy(
@@ -735,6 +776,8 @@ private fun HomeTab(
                     )
                 }
             }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QuickTestButton("Clave offline", Color(0xFF1C1C22), Color(0xFFE4E4E7), Modifier.weight(1f)) {
                 IslandNotificationListener.generateAndCopyPassword(homeCtx)
             }
@@ -997,13 +1040,15 @@ private fun SettingsTab(
     }
 
     SectionCard(title = "Estética, LED y Android Pro") {
+        SettingToggle("Ocultar en películas / videos (vertical u horizontal)", settings.hideInFullscreenVideo) { onUpdate { s -> s.copy(hideInFullscreenVideo = it) } }
+        SettingToggle("Mostrar accesos rápidos al abrir la hora", settings.showQuickToolsInIdle) { onUpdate { s -> s.copy(showQuickToolsInIdle = it) } }
+        SettingToggle("Animación gota iPhone al abrir/cerrar apps", settings.showAppLaunchAnim) { onUpdate { s -> s.copy(showAppLaunchAnim = it) } }
         SettingToggle("Borde LED de notificación (color por app)", settings.enableEdgeLed) { onUpdate { s -> s.copy(enableEdgeLed = it) } }
         SettingToggle("Modo Monochrome Focus (sin distracciones)", settings.monochromeFocus) { onUpdate { s -> s.copy(monochromeFocus = it) } }
-        SettingToggle("Animación al abrir cada app", settings.showAppLaunchAnim) { onUpdate { s -> s.copy(showAppLaunchAnim = it) } }
         SettingToggle("Chips contextuales (Maps / OTP / guías / enlaces)", settings.enableContextualChips) { onUpdate { s -> s.copy(enableContextualChips = it) } }
         SettingToggle("Air Wave (sensor proximidad: pausa/silencio)", settings.enableAirWaveGesture) { onUpdate { s -> s.copy(enableAirWaveGesture = it) } }
         SettingToggle("Temas dinámicos Material You", settings.enableMaterialYou) { onUpdate { s -> s.copy(enableMaterialYou = it) } }
-        SettingToggle("Animación mecánica Nothing OS", settings.bouncyAnimation) { onUpdate { s -> s.copy(bouncyAnimation = it) } }
+        SettingToggle("Animación fluida estilo iPhone", settings.bouncyAnimation) { onUpdate { s -> s.copy(bouncyAnimation = it) } }
         SettingToggle("Mostrar portadas (Spotify / YouTube / FLAC)", settings.showCoverArt) { onUpdate { s -> s.copy(showCoverArt = it) } }
         SettingToggle("Respuesta rápida escrita en chats", settings.enableQuickReply) { onUpdate { s -> s.copy(enableQuickReply = it) } }
         SettingToggle("Abrir apps en ventana flotante (Pop-up)", settings.enablePopupWindow) { onUpdate { s -> s.copy(enablePopupWindow = it) } }
@@ -1074,8 +1119,43 @@ private fun AppsTab(settings: IslandSettings, onUpdate: ((IslandSettings) -> Isl
         SettingToggle("Otras apps (sin sistema)", settings.allowOtherApps) { onUpdate { s -> s.copy(allowOtherApps = it) } }
     }
 
-    SectionCard(title = "Inteligencia artificial y clima") {
-        SettingToggle("ChatGPT, Claude, Gemini (estilo Siri)", settings.allowAI) { onUpdate { s -> s.copy(allowAI = it) } }
+    SectionCard(title = "Gestor de Inteligencia Artificial") {
+        val aiCtx = LocalContext.current
+        Text(
+            text = "Elige qué app de IA se abre al tocar el botón de IA en la isla:",
+            color = NothingColors.MutedGray,
+            fontSize = 11.sp
+        )
+        ActionSelectorRow(
+            title = "IA predeterminada",
+            options = listOf(
+                "auto" to "Auto",
+                "gemini" to "Gemini",
+                "chatgpt" to "ChatGPT",
+                "claude" to "Claude"
+            ),
+            selected = settings.preferredAI,
+            onSelect = { onUpdate { s -> s.copy(preferredAI = it) } }
+        )
+        ActionSelectorRow(
+            title = "Más asistentes",
+            options = listOf(
+                "perplexity" to "Perplexity",
+                "copilot" to "Copilot",
+                "deepseek" to "DeepSeek",
+                "grok" to "Grok"
+            ),
+            selected = settings.preferredAI,
+            onSelect = { onUpdate { s -> s.copy(preferredAI = it) } }
+        )
+        OutlinedButton(
+            onClick = { IslandNotificationListener.launchPreferredAI(aiCtx) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text("Probar IA seleccionada", color = NothingColors.OffWhite, fontSize = 12.sp)
+        }
+        SettingToggle("Mostrar animación cuando usas una IA", settings.allowAI) { onUpdate { s -> s.copy(allowAI = it) } }
         SettingToggle("Clima y pronóstico", settings.allowWeather) { onUpdate { s -> s.copy(allowWeather = it) } }
     }
 
@@ -1084,7 +1164,8 @@ private fun AppsTab(settings: IslandSettings, onUpdate: ((IslandSettings) -> Isl
         SettingToggle("YouTube y YouTube Music", settings.allowYouTube) { onUpdate { s -> s.copy(allowYouTube = it) } }
         SettingToggle("TikTok (animación al abrir)", settings.allowTikTok) { onUpdate { s -> s.copy(allowTikTok = it) } }
         SettingToggle("Google Maps y Waze", settings.allowNavigation) { onUpdate { s -> s.copy(allowNavigation = it) } }
-        SettingToggle("Uber, DiDi, Rappi y Mercado Libre", settings.allowDelivery) { onUpdate { s -> s.copy(allowDelivery = it) } }
+        SettingToggle("Amazon, Mercado Libre, Uber, DiDi y Rappi", settings.allowDelivery) { onUpdate { s -> s.copy(allowDelivery = it) } }
+        SettingToggle("Ejercicio y actividad (Strava / Fit / offline)", settings.allowWorkout) { onUpdate { s -> s.copy(allowWorkout = it) } }
         SettingToggle("Marcadores deportivos", settings.allowSports) { onUpdate { s -> s.copy(allowSports = it) } }
     }
 
