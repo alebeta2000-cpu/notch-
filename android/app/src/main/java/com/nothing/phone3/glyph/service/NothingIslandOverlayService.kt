@@ -223,6 +223,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
     private var isShuttingDown = false
     private val powerVisible = mutableStateOf(false)
     private val isFullscreenHidden = mutableStateOf(false)
+    private var hasSeenStatusBarVisible = false
     private var isLandscapeMode = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -536,6 +537,9 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
         startForegroundNotification()
+        isLandscapeMode = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        isFullscreenHidden.value = isLandscapeMode
+        IslandNotificationListener.updateState { it.copy(isFullscreenHidden = isLandscapeMode) }
         registerLocalMonitors()
         attachOverlay()
         observeOverlayUpdates()
@@ -760,8 +764,15 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             return START_NOT_STICKY
         }
         isShuttingDown = false
+        isLandscapeMode = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (!isLandscapeMode) {
+            isFullscreenHidden.value = false
+            IslandNotificationListener.updateState { it.copy(isFullscreenHidden = false) }
+        }
         powerVisible.value = true
-        if (isViewLaidOut) {
+        if (overlayView == null) {
+            attachOverlay()
+        } else if (isViewLaidOut) {
             val s = IslandNotificationListener.islandState.value.settings
             updateOverlayPosition(s.verticalOffsetDp, s.horizontalOffsetDp, s.compactHeightDp, s.touchSafeMode)
         }
@@ -799,12 +810,14 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         val pillHeightPx = (compactHeightDp * density).toInt()
         val hitPadTopPx = (HIT_PAD_TOP_DP * density).toInt()
         val userOffsetPx = (verticalOffsetDp * density).toInt()
-        return if (touchSafeMode) {
+        val desired = if (touchSafeMode) {
             statusBarHeightPx + (2 * density).toInt() - hitPadTopPx + userOffsetPx
         } else {
             // Centrar la cápsula visible directamente sobre el punch-hole de la cámara frontal
             targetCutoutCenterYPx - (pillHeightPx / 2) - hitPadTopPx + userOffsetPx
         }
+        val minTopPx = -(hitPadTopPx + (14 * density).toInt())
+        return desired.coerceAtLeast(minTopPx)
     }
 
     private fun reattachOverlayWindow() {
@@ -827,8 +840,8 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         attachOverlay()
     }
 
-    private fun attachOverlay() {
-        val a11yService = IslandAccessibilityService.instance
+    private fun attachOverlay(forceAppOverlay: Boolean = false) {
+        val a11yService = if (forceAppOverlay) null else IslandAccessibilityService.instance
         val useA11yOverlay = a11yService != null
         val targetWm = (if (useA11yOverlay) {
             a11yService?.getSystemService(WINDOW_SERVICE) as? WindowManager
@@ -839,6 +852,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         } else {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         }
+        val viewHostContext: Context = if (useA11yOverlay && a11yService != null) a11yService else this
 
         val metrics = targetWm.currentWindowMetrics
         val insets = metrics.windowInsets
@@ -891,7 +905,7 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         }
         overlayParams = params
 
-        val view = ComposeView(this).apply {
+        val view = ComposeView(viewHostContext).apply {
             setViewTreeLifecycleOwner(this@NothingIslandOverlayService)
             setViewTreeSavedStateRegistryOwner(this@NothingIslandOverlayService)
             setOnTouchListener { _, event ->
@@ -1018,30 +1032,40 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         try {
             targetWm.addView(view, params)
         } catch (_: Exception) {
-            if (useA11yOverlay) {
-                val fallbackWm = getSystemService(WINDOW_SERVICE) as WindowManager
-                windowManager = fallbackWm
-                attachedWindowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                try {
-                    fallbackWm.addView(view, params)
-                } catch (_: Exception) {
-                    overlayView = null
-                }
-            } else {
-                overlayView = null
+            overlayView = null
+            overlayParams = null
+            if (useA11yOverlay && !forceAppOverlay) {
+                attachOverlay(forceAppOverlay = true)
+                return
             }
+            return
         }
 
-        // Detectar modo pantalla completa / video inmersivo (vertical u horizontal)
+        // Detectar modo pantalla completa / video inmersivo de forma segura (sin falsos positivos en inicio o Nothing Notch)
         isLandscapeMode = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        view.setOnApplyWindowInsetsListener { _, winInsets ->
-            val statusHidden = !winInsets.isVisible(WindowInsets.Type.statusBars())
-            val navHidden = !winInsets.isVisible(WindowInsets.Type.navigationBars())
-            val hidden = isLandscapeMode || (statusHidden && navHidden)
+        hasSeenStatusBarVisible = false
+        view.setOnApplyWindowInsetsListener { v, winInsets ->
+            val fgPkg = IslandAccessibilityService.currentForegroundPackage.lowercase()
+            val isSafeUi = isAlwaysVisiblePackage(fgPkg)
+            val rot = try { v.display?.rotation } catch (_: Exception) { null }
+            val landscapeNow = isLandscapeMode ||
+                rot == android.view.Surface.ROTATION_90 ||
+                rot == android.view.Surface.ROTATION_270
+            val statusVis = winInsets.isVisible(WindowInsets.Type.statusBars())
+            val navVis = winInsets.isVisible(WindowInsets.Type.navigationBars())
+            if (statusVis) {
+                hasSeenStatusBarVisible = true
+            }
+            val genuinePortraitImmersive = hasSeenStatusBarVisible && !isSafeUi && !statusVis && !navVis
+            val hidden = landscapeNow || genuinePortraitImmersive
             if (isFullscreenHidden.value != hidden) {
                 isFullscreenHidden.value = hidden
-                IslandNotificationListener.updateState { it.copy(isFullscreenHidden = hidden, isExpanded = if (hidden) false else it.isExpanded) }
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        isFullscreenHidden = hidden,
+                        isExpanded = if (hidden) false else it.isExpanded
+                    )
+                }
             }
             winInsets
         }
@@ -1055,13 +1079,27 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
         }
     }
 
+    private fun isAlwaysVisiblePackage(pkgLower: String): Boolean {
+        if (pkgLower.isBlank()) return true
+        return pkgLower == packageName.lowercase() ||
+            pkgLower == "com.android.settings" ||
+            pkgLower == "com.nothing.launcher" ||
+            pkgLower == "com.google.android.apps.nexuslauncher" ||
+            pkgLower.contains("launcher")
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         isLandscapeMode = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val hidden = isLandscapeMode || isFullscreenHidden.value
-        if (isFullscreenHidden.value != hidden) {
-            isFullscreenHidden.value = hidden
-            IslandNotificationListener.updateState { it.copy(isFullscreenHidden = hidden, isExpanded = if (hidden) false else it.isExpanded) }
+        val nextHidden = isLandscapeMode
+        if (isFullscreenHidden.value != nextHidden) {
+            isFullscreenHidden.value = nextHidden
+            IslandNotificationListener.updateState {
+                it.copy(
+                    isFullscreenHidden = nextHidden,
+                    isExpanded = if (nextHidden) false else it.isExpanded
+                )
+            }
         }
         if (isLandscapeMode && IslandNotificationListener.islandState.value.isExpanded) {
             IslandNotificationListener.updateState { it.copy(isExpanded = false) }
@@ -1107,17 +1145,28 @@ class NothingIslandOverlayService : Service(), LifecycleOwner, SavedStateRegistr
             }
         }
 
-        // Monitor de pantalla completa / video vertical u horizontal cada 850ms (respaldo Nothing OS)
+        // Monitor de orientación horizontal y pantalla completa real usando rootWindowInsets del overlay (evita falsos ocultamientos de currentWindowMetrics en Nothing OS)
         serviceScope.launch {
             while (true) {
-                delay(850L)
-                val wm = windowManager ?: continue
+                delay(1000L)
+                val v = overlayView ?: continue
                 val cfgLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                isLandscapeMode = cfgLandscape
-                val mInsets = try { wm.currentWindowMetrics.windowInsets } catch (_: Exception) { null }
-                val barsHidden = mInsets != null &&
-                    (!mInsets.isVisible(WindowInsets.Type.statusBars()) || !mInsets.isVisible(WindowInsets.Type.navigationBars()))
-                val nextHidden = cfgLandscape || barsHidden
+                val rot = try { v.display?.rotation } catch (_: Exception) { null }
+                val landscapeNow = cfgLandscape ||
+                    rot == android.view.Surface.ROTATION_90 ||
+                    rot == android.view.Surface.ROTATION_270
+                isLandscapeMode = landscapeNow
+
+                val fgPkg = IslandAccessibilityService.currentForegroundPackage.lowercase()
+                val isSafeUi = isAlwaysVisiblePackage(fgPkg)
+                val rInsets = try { v.rootWindowInsets } catch (_: Exception) { null }
+                val statusVis = rInsets?.isVisible(WindowInsets.Type.statusBars())
+                val navVis = rInsets?.isVisible(WindowInsets.Type.navigationBars())
+                if (statusVis == true) {
+                    hasSeenStatusBarVisible = true
+                }
+                val portraitImmersive = hasSeenStatusBarVisible && !isSafeUi && statusVis == false && navVis == false
+                val nextHidden = landscapeNow || portraitImmersive
                 if (isFullscreenHidden.value != nextHidden) {
                     isFullscreenHidden.value = nextHidden
                     IslandNotificationListener.updateState {
@@ -1499,9 +1548,13 @@ fun NothingIslandCapsule(
             .clip(shape)
             .background(Color.Black)
             .border(if (isAI && !isMono) 1.5.dp else 1.dp, borderBrush, shape)
-            .combinedClickable(onClick = onTap, onLongClick = onLongPress)
+            .combinedClickable(
+                enabled = powerVisible && powerProgress > 0.2f,
+                onClick = onTap,
+                onLongClick = onLongPress
+            )
     ) {
-        if (powerProgress < 0.12f) return@Box
+        if (powerProgress < 0.08f) return@Box
 
         Box(
             modifier = Modifier
