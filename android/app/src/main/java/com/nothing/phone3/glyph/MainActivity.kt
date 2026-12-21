@@ -813,6 +813,67 @@ private fun HomeTab(
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("Audífonos 3D", Color(0xFF0E1B2A), Color(0xFF38BDF8), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.CONNECTIVITY,
+                        appLabel = "Conexión",
+                        title = "Ear (3) conectados",
+                        subtitle = "Batería al 86%",
+                        systemBadge = "EARBUDS",
+                        btBatteryLevel = 86,
+                        btBatteryLeft = 86,
+                        btBatteryRight = 84,
+                        btBatteryCase = 92,
+                        bluetoothConnected = true,
+                        isSwipedHidden = false,
+                        isExpanded = true,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
+            QuickTestButton("Descarga 64%", Color(0xFF0D202A), Color(0xFF38BDF8), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.DOWNLOAD,
+                        appLabel = "Quick Share",
+                        title = "Recibiendo archivo...",
+                        subtitle = "video_4k.mp4 · 64%",
+                        transferProgress = 0.64f,
+                        transferIndeterminate = false,
+                        isSwipedHidden = false,
+                        isExpanded = false,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTestButton("Modo silencio", Color(0xFF2B1114), Color(0xFFEF4444), Modifier.weight(1f)) {
+                IslandNotificationListener.pushSystemAlert(
+                    badge = "SILENT",
+                    title = "Modo silencio",
+                    subtitle = "Sonidos silenciados",
+                    durationMs = 3000L
+                )
+            }
+            QuickTestButton("Atajo activo", Color(0xFF1E1430), Color(0xFFA78BFA), Modifier.weight(1f)) {
+                IslandNotificationListener.updateState {
+                    it.copy(
+                        activeType = IslandActivityType.SHORTCUT,
+                        appLabel = "Atajo",
+                        title = "Ejecutando rutina...",
+                        subtitle = "Modo trabajo activado",
+                        transferProgress = -1f,
+                        transferIndeterminate = true,
+                        isSwipedHidden = false,
+                        isExpanded = false,
+                        eventSeq = it.eventSeq + 1L
+                    )
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QuickTestButton("Abrir app", Color(0xFF1A1A20), NothingColors.OffWhite, Modifier.weight(1f)) {
                 IslandNotificationListener.showAppLaunchAnimation("com.spotify.music", "Spotify")
             }
@@ -1256,8 +1317,26 @@ private fun AppsTab(settings: IslandSettings, onUpdate: ((IslandSettings) -> Isl
     }
 
     SectionCard(title = "Sistema y bloqueo") {
-        SettingToggle("Alertas: Wi-Fi, BT, carga rápida, hotspot, grabadora", settings.allowSystemAlerts) { onUpdate { s -> s.copy(allowSystemAlerts = it) } }
+        SettingToggle("Alertas: Wi-Fi, BT, Audífonos 3D, carga, linterna", settings.allowSystemAlerts) { onUpdate { s -> s.copy(allowSystemAlerts = it) } }
+        SettingToggle("Efecto gelatina al tocar la isla vacía", settings.showJellyBounceOnIdleTap) { onUpdate { s -> s.copy(showJellyBounceOnIdleTap = it) } }
         SettingToggle("Ocultar contenido en pantalla de bloqueo", settings.hideContentOnLockScreen) { onUpdate { s -> s.copy(hideContentOnLockScreen = it) } }
+        ActionSelectorRow(
+            title = "Recordatorio de clima local (offline)",
+            options = listOf(
+                "0" to "Off",
+                "10" to "10m",
+                "15" to "15m",
+                "30" to "30m",
+                "60" to "60m"
+            ),
+            selected = settings.weatherReminderMinutes.toString(),
+            onSelect = { onUpdate { s -> s.copy(weatherReminderMinutes = it.toIntOrNull() ?: 15) } }
+        )
+        Text(
+            text = "Recomendado: 15m o 30m para no saturar la isla. Usa la última notificación de clima recibida (100% offline, sin permiso INTERNET).",
+            color = NothingColors.MutedGray,
+            fontSize = 10.sp
+        )
     }
 }
 

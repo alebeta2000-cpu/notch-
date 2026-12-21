@@ -9,8 +9,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
-    <!-- Visibilidad de paquetes para abrir las apps de IA instaladas (Android 11–15) -->
+    <!-- Visibilidad de paquetes para iconos/nombres reales de apps e IA instaladas (Android 11–15, sin permisos extra) -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <package android:name="com.google.android.apps.bard" />
         <package android:name="com.google.android.apps.gemini" />
         <package android:name="com.openai.chatgpt" />

@@ -89,6 +89,51 @@ class IslandAccessibilityService : AccessibilityService() {
             "com.google.android.dialer"
         )
 
+        private val FRIENDLY_APP_NAMES = mapOf(
+            "com.facebook.katana" to "Facebook",
+            "com.facebook.lite" to "Facebook Lite",
+            "com.facebook.orca" to "Messenger",
+            "com.whatsapp" to "WhatsApp",
+            "com.whatsapp.w4b" to "WA Business",
+            "com.instagram.android" to "Instagram",
+            "com.instagram.barcelona" to "Threads",
+            "org.telegram.messenger" to "Telegram",
+            "com.zhiliaoapp.musically" to "TikTok",
+            "com.ss.android.ugc.trill" to "TikTok",
+            "com.tiktok.lite" to "TikTok Lite",
+            "com.google.android.youtube" to "YouTube",
+            "com.google.android.apps.youtube.music" to "YT Music",
+            "com.spotify.music" to "Spotify",
+            "com.twitter.android" to "X",
+            "com.snapchat.android" to "Snapchat",
+            "com.discord" to "Discord",
+            "com.android.chrome" to "Chrome",
+            "com.google.android.gm" to "Gmail",
+            "com.google.android.apps.maps" to "Maps",
+            "com.waze" to "Waze",
+            "com.netflix.mediaclient" to "Netflix",
+            "com.amazon.mshop.android.shopping" to "Amazon",
+            "com.mercadolibre" to "Mercado Libre",
+            "com.ubercab" to "Uber",
+            "com.ubercab.eats" to "Uber Eats",
+            "com.android.settings" to "Ajustes",
+            "com.google.android.apps.bard" to "Gemini",
+            "com.google.android.apps.gemini" to "Gemini",
+            "com.openai.chatgpt" to "ChatGPT",
+            "com.anthropic.claude" to "Claude",
+            "ai.perplexity.app.android" to "Perplexity",
+            "com.microsoft.copilot" to "Copilot",
+            "com.deepseek.chat" to "DeepSeek",
+            "ai.x.grok" to "Grok",
+            "com.meta.ai" to "Meta AI",
+            "com.android.vending" to "Play Store",
+            "com.google.android.apps.photos" to "Fotos",
+            "com.google.android.dialer" to "Teléfono",
+            "com.google.android.apps.messaging" to "Mensajes",
+            "com.google.android.calendar" to "Calendario",
+            "com.google.android.deskclock" to "Reloj"
+        )
+
         private fun resolveAiProvider(pkg: String): String? {
             AI_PACKAGES[pkg]?.let { return it }
             return when {
@@ -236,30 +281,51 @@ class IslandAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun resolveLabel(pkg: String): String =
-        labelCache.getOrPut(pkg) {
-            try {
-                val info = packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
-                packageManager.getApplicationLabel(info).toString()
-            } catch (_: Exception) {
-                pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+    private fun resolveLabel(pkg: String): String {
+        val key = pkg.lowercase()
+        FRIENDLY_APP_NAMES[key]?.let { return it }
+        labelCache[key]?.let { return it }
+        val resolved = try {
+            val info = packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+            val label = packageManager.getApplicationLabel(info).toString().trim()
+            if (label.isNotBlank() && !label.equals("katana", ignoreCase = true) && !label.equals(pkg, ignoreCase = true)) {
+                label
+            } else {
+                ""
             }
+        } catch (_: Exception) {
+            ""
         }
+        if (resolved.isNotBlank()) {
+            labelCache[key] = resolved
+            return resolved
+        }
+        return when {
+            key.contains("facebook.katana") -> "Facebook"
+            key.contains("facebook.orca") -> "Messenger"
+            key.contains("whatsapp") -> "WhatsApp"
+            key.contains("instagram") -> "Instagram"
+            key.contains("musically") || key.contains("trill") -> "TikTok"
+            else -> pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+        }
+    }
 
     private fun resolveAppIcon(pkg: String): Bitmap? {
-        iconCache[pkg]?.let { return it }
+        val key = pkg.lowercase()
+        iconCache[key]?.let { return it }
         return try {
             val drawable: Drawable = packageManager.getApplicationIcon(pkg)
-            val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null) {
-                Bitmap.createScaledBitmap(drawable.bitmap, 72, 72, true)
+            val size = 96
+            val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null && drawable.bitmap.width > 0 && drawable.bitmap.height > 0) {
+                Bitmap.createScaledBitmap(drawable.bitmap, size, size, true)
             } else {
-                val out = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
+                val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(out)
                 drawable.setBounds(0, 0, canvas.width, canvas.height)
                 drawable.draw(canvas)
                 out
             }
-            iconCache[pkg] = bmp
+            iconCache[key] = bmp
             bmp
         } catch (_: Exception) {
             null

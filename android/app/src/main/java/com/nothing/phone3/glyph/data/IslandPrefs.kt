@@ -68,7 +68,10 @@ class IslandPrefs(context: Context) {
         showQuickToolsInIdle = prefs.getBoolean("showQuickToolsInIdle", false),
         preferredAI = prefs.getString("preferredAI", "auto") ?: "auto",
         allowOtherApps = prefs.getBoolean("allowOtherApps", true),
-        hideContentOnLockScreen = prefs.getBoolean("hideContentOnLockScreen", false)
+        hideContentOnLockScreen = prefs.getBoolean("hideContentOnLockScreen", false),
+        weatherReminderMinutes = prefs.getInt("weatherReminderMinutes", 15),
+        showJellyBounceOnIdleTap = prefs.getBoolean("showJellyBounceOnIdleTap", true),
+        torchIntensityLevel = prefs.getInt("torchIntensityLevel", 1)
     )
 
     fun save(settings: IslandSettings) {
@@ -124,6 +127,9 @@ class IslandPrefs(context: Context) {
             .putString("preferredAI", settings.preferredAI)
             .putBoolean("allowOtherApps", settings.allowOtherApps)
             .putBoolean("hideContentOnLockScreen", settings.hideContentOnLockScreen)
+            .putInt("weatherReminderMinutes", settings.weatherReminderMinutes)
+            .putBoolean("showJellyBounceOnIdleTap", settings.showJellyBounceOnIdleTap)
+            .putInt("torchIntensityLevel", settings.torchIntensityLevel)
             .apply()
     }
 

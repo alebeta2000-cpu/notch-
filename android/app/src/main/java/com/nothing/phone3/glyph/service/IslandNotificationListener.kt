@@ -499,11 +499,18 @@ class IslandNotificationListener : NotificationListenerService() {
                 current.activeType == IslandActivityType.RECORDER ||
                 current.activeType == IslandActivityType.POMODORO ||
                 current.activeType == IslandActivityType.WORKOUT ||
+                current.activeType == IslandActivityType.DOWNLOAD ||
                 (isMediaType(current.activeType) && current.isPlaying) ||
                 current.isExpanded
 
             if (keepCurrent) {
-                _islandState.update { it.copy(dropletSeq = it.dropletSeq + 1L) }
+                // Actividad en vivo: la ventana se encoge fluidamente dentro de la isla sin borrar la tarea activa
+                _islandState.update {
+                    it.copy(
+                        dropletSeq = it.dropletSeq + 1L,
+                        liveActivityTuckSeq = it.liveActivityTuckSeq + 1L
+                    )
+                }
                 return
             }
 
@@ -520,6 +527,28 @@ class IslandNotificationListener : NotificationListenerService() {
                 )
             }
             scheduleAutoHide(920L)
+        }
+
+        fun showWeatherReminder(): Boolean {
+            val current = _islandState.value
+            if (!current.settings.allowWeather) return false
+            if (current.activeType != IslandActivityType.IDLE || current.isExpanded || current.isDeviceLocked) return false
+            if (current.lastWeatherTemp.isBlank()) return false
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.WEATHER,
+                    appLabel = "Clima",
+                    title = it.lastWeatherCity.ifBlank { "Pronóstico actual" },
+                    subtitle = it.lastWeatherCondition.ifBlank { "Actualizado desde tu app de clima" },
+                    weatherTemp = it.lastWeatherTemp,
+                    weatherCondition = it.lastWeatherCondition,
+                    weatherCity = it.lastWeatherCity,
+                    isSwipedHidden = false,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+            scheduleAutoHide(5000L)
+            return true
         }
 
         fun startPomodoro(minutes: Int = 25) {
@@ -1373,7 +1402,8 @@ class IslandNotificationListener : NotificationListenerService() {
                 type == IslandActivityType.CALL ||
                 type == IslandActivityType.SPORTS ||
                 type == IslandActivityType.AI_ASSISTANT ||
-                type == IslandActivityType.GAMING
+                type == IslandActivityType.GAMING ||
+                type == IslandActivityType.DOWNLOAD
 
         fun isTransientType(type: IslandActivityType): Boolean =
             type == IslandActivityType.WHATSAPP ||
@@ -1388,6 +1418,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 type == IslandActivityType.APP_CLOSE ||
                 type == IslandActivityType.CONTEXTUAL_ACTION ||
                 type == IslandActivityType.PASSWORD_GEN ||
+                type == IslandActivityType.SHORTCUT ||
                 type == IslandActivityType.APP_NOTIFICATION
 
         private fun toSecondary(state: IslandState): SecondaryActivity = SecondaryActivity(
@@ -1415,7 +1446,9 @@ class IslandNotificationListener : NotificationListenerService() {
                 IslandActivityType.POMODORO,
                 IslandActivityType.TELEMETRY,
                 IslandActivityType.PASSWORD_GEN,
-                IslandActivityType.CONTEXTUAL_ACTION -> true
+                IslandActivityType.CONTEXTUAL_ACTION,
+                IslandActivityType.DOWNLOAD,
+                IslandActivityType.SHORTCUT -> true
                 IslandActivityType.SPOTIFY -> settings.allowSpotify
                 IslandActivityType.YOUTUBE -> settings.allowYouTube
                 IslandActivityType.TIKTOK -> settings.allowTikTok
@@ -1767,7 +1800,10 @@ class IslandNotificationListener : NotificationListenerService() {
         if (title.isBlank()) return
 
         val trackKey = "$pkg|$title|$artist"
-        val coverArt = resolveMediaBitmap(metadata, trackKey, fallbackArt)
+        val resolvedRawArt = resolveMediaBitmap(metadata, trackKey, fallbackArt)
+        val coverArt = resolvedRawArt ?: if (activeMediaSnapshot?.packageName == pkg && activeMediaSnapshot?.title == title) {
+            activeMediaSnapshot?.coverArt
+        } else null
 
         val appLabel = when (type) {
             IslandActivityType.YOUTUBE -> if (pkg.lowercase().contains("music")) "YouTube Music" else "YouTube"
@@ -2169,12 +2205,44 @@ class IslandNotificationListener : NotificationListenerService() {
         val isWeather = WEATHER_KEYWORDS.any { pkg.contains(it) }
         val isSports = SPORTS_KEYWORDS.any { pkg.contains(it) } ||
             (SCORE_REGEX.containsMatchIn(combined) && (lowerCombined.contains("vs") || lowerCombined.contains("min") || lowerCombined.contains("gol")))
+        val extraProg = extras.getInt(Notification.EXTRA_PROGRESS, -1)
+        val extraProgMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, -1)
+        val extraProgIndet = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        val hasRealProgress = (extraProgMax > 0 && extraProg >= 0) || extraProgIndet
+        val isDownloadOrTransfer = !isMedia && !isCall && !isNavigation && !isAlarmOrTimer && (
+            (hasRealProgress && (
+                lowerCombined.contains("descarg") ||
+                    lowerCombined.contains("download") ||
+                    lowerCombined.contains("enviando") ||
+                    lowerCombined.contains("recibiendo") ||
+                    lowerCombined.contains("sending") ||
+                    lowerCombined.contains("receiving") ||
+                    lowerCombined.contains("quick share") ||
+                    lowerCombined.contains("compartiendo") ||
+                    pkg.contains("download") ||
+                    pkg.contains("nearby") ||
+                    pkg.contains("quickshare") ||
+                    pkg.contains("chrome")
+                )) ||
+                pkg.contains("providers.downloads") ||
+                pkg.contains("quickshare")
+            )
+        val isShortcutOrAuto = !isDownloadOrTransfer && !isCall && (
+            pkg.contains("tasker") ||
+                pkg.contains("macrodroid") ||
+                pkg.contains("automate") ||
+                pkg.contains("shortcut") ||
+                lowerCombined.contains("atajo") ||
+                lowerCombined.contains("rutina") ||
+                lowerCombined.contains("automatizaci")
+            )
+
         val isPayment = PAYMENT_KEYWORDS.any { pkg.contains(it) || lowerCombined.contains(it) }
         val isConnectivity = CONNECTIVITY_KEYWORDS.any { pkg.contains(it) }
 
         // No filtrar resúmenes si es una llamada entrante real (WhatsApp en algunos OEM marca flags inusuales)
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0 && !isCall) return
-        if (!isCall && !isNavigation && !isDelivery && !isWorkout && !isTikTok && !isSpotify && !isYouTube && !isMedia && !isAlarmOrTimer && !isRecorder && !isHotspot && !isAI && !isSports && !isPayment) {
+        if (!isCall && !isNavigation && !isDelivery && !isWorkout && !isTikTok && !isSpotify && !isYouTube && !isMedia && !isAlarmOrTimer && !isRecorder && !isHotspot && !isAI && !isSports && !isPayment && !isDownloadOrTransfer && !isShortcutOrAuto) {
             if (pkg in BLOCKED_PACKAGES) return
             if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
             if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return
@@ -2192,6 +2260,8 @@ class IslandNotificationListener : NotificationListenerService() {
             isRecorder -> IslandActivityType.RECORDER
             isHotspot -> IslandActivityType.HOTSPOT
             isAlarmOrTimer -> IslandActivityType.TIMER
+            isDownloadOrTransfer -> IslandActivityType.DOWNLOAD
+            isShortcutOrAuto -> IslandActivityType.SHORTCUT
             isAI -> IslandActivityType.AI_ASSISTANT
             isWeather -> IslandActivityType.WEATHER
             isSports -> IslandActivityType.SPORTS
@@ -2217,6 +2287,7 @@ class IslandNotificationListener : NotificationListenerService() {
             pkg.contains("copilot") -> "Copilot"
             pkg.contains("deepseek") -> "DeepSeek"
             pkg.contains("grok") -> "Grok"
+            pkg.contains("meta.ai") -> "Meta AI"
             else -> "IA"
         }
 
@@ -2243,6 +2314,8 @@ class IslandNotificationListener : NotificationListenerService() {
             IslandActivityType.MESSENGER -> "Messenger"
             IslandActivityType.INSTAGRAM -> "Instagram"
             IslandActivityType.TIKTOK -> "TikTok"
+            IslandActivityType.DOWNLOAD -> if (pkg.contains("nearby") || pkg.contains("quickshare") || lowerCombined.contains("quick share")) "Quick Share" else "Descarga"
+            IslandActivityType.SHORTCUT -> "Atajo"
             IslandActivityType.AI_ASSISTANT -> aiProviderName
             IslandActivityType.WEATHER -> "Clima"
             IslandActivityType.RECORDER -> "Grabadora"
@@ -2446,6 +2519,13 @@ class IslandNotificationListener : NotificationListenerService() {
                 weatherTemp = if (isWeather && parsedTemp.isNotBlank()) parsedTemp else state.weatherTemp,
                 weatherCondition = if (isWeather) rawText.ifBlank { rawSub } else state.weatherCondition,
                 weatherCity = if (isWeather) rawTitle else state.weatherCity,
+                lastWeatherTemp = if (isWeather && parsedTemp.isNotBlank()) parsedTemp else state.lastWeatherTemp,
+                lastWeatherCondition = if (isWeather && (rawText.isNotBlank() || rawSub.isNotBlank())) rawText.ifBlank { rawSub } else state.lastWeatherCondition,
+                lastWeatherCity = if (isWeather && rawTitle.isNotBlank()) rawTitle else state.lastWeatherCity,
+                transferProgress = if (isDownloadOrTransfer || isShortcutOrAuto) {
+                    if (extraProgMax > 0 && extraProg >= 0) (extraProg.toFloat() / extraProgMax.toFloat()).coerceIn(0f, 1f) else -1f
+                } else state.transferProgress,
+                transferIndeterminate = (isDownloadOrTransfer || isShortcutOrAuto) && (extraProgIndet || extraProgMax <= 0),
                 btBatteryLeft = if (btLeft >= 0) btLeft else state.btBatteryLeft,
                 btBatteryRight = if (btRight >= 0) btRight else state.btBatteryRight,
                 btBatteryCase = if (btCase >= 0) btCase else state.btBatteryCase,
@@ -2510,13 +2590,28 @@ class IslandNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun resolveAppLabel(pkg: String): String =
-        appLabelCache.getOrPut(pkg) {
+    private fun resolveAppLabel(pkg: String): String {
+        val key = pkg.lowercase()
+        when {
+            key == "com.facebook.katana" -> return "Facebook"
+            key == "com.facebook.lite" -> return "Facebook Lite"
+            key == "com.facebook.orca" -> return "Messenger"
+            key == "com.whatsapp" -> return "WhatsApp"
+            key == "com.whatsapp.w4b" -> return "WA Business"
+            key == "com.instagram.android" -> return "Instagram"
+            key == "com.zhiliaoapp.musically" || key == "com.ss.android.ugc.trill" -> return "TikTok"
+            key == "com.google.android.youtube" -> return "YouTube"
+            key == "com.spotify.music" -> return "Spotify"
+            key == "org.telegram.messenger" -> return "Telegram"
+        }
+        return appLabelCache.getOrPut(key) {
             try {
                 val info = packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
-                packageManager.getApplicationLabel(info).toString()
+                val label = packageManager.getApplicationLabel(info).toString().trim()
+                if (label.isNotBlank() && !label.equals("katana", ignoreCase = true)) label else "App"
             } catch (_: Exception) {
-                pkg.substringAfterLast('.')
+                pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
             }
         }
+    }
 }

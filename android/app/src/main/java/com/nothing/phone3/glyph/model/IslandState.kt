@@ -35,6 +35,8 @@ enum class IslandActivityType {
     CONTEXTUAL_ACTION,
     WORKOUT,
     APP_CLOSE,
+    DOWNLOAD,
+    SHORTCUT,
     APP_NOTIFICATION
 }
 
@@ -128,9 +130,12 @@ data class IslandSettings(
     val touchSafeMode: Boolean = false,
     val hideInFullscreenVideo: Boolean = true,
     val showQuickToolsInIdle: Boolean = false,
-    val preferredAI: String = "auto", // "auto", "gemini", "chatgpt", "claude", "perplexity", "copilot", "deepseek", "grok"
+    val preferredAI: String = "auto", // "auto", "gemini", "chatgpt", "claude", "perplexity", "copilot", "deepseek", "grok", "meta"
     val allowOtherApps: Boolean = true,
-    val hideContentOnLockScreen: Boolean = false
+    val hideContentOnLockScreen: Boolean = false,
+    val weatherReminderMinutes: Int = 15, // 0=off, 10, 15, 30, 60
+    val showJellyBounceOnIdleTap: Boolean = true,
+    val torchIntensityLevel: Int = 1
 )
 
 data class IslandState(
@@ -181,6 +186,17 @@ data class IslandState(
     val weatherTemp: String = "",
     val weatherCondition: String = "",
     val weatherCity: String = "",
+    val lastWeatherTemp: String = "",
+    val lastWeatherCondition: String = "",
+    val lastWeatherCity: String = "",
+    // Descargas / Quick Share / Atajos
+    val transferProgress: Float = -1f,
+    val transferIndeterminate: Boolean = false,
+    // Linterna y modos de concentración
+    val torchActive: Boolean = false,
+    val torchMaxLevel: Int = 1,
+    val torchLevel: Int = 1,
+    val focusModeName: String = "",
     // Hardware y barra de estado en tiempo real
     val systemBadge: String = "",
     val batteryLevel: Int = -1,
@@ -191,6 +207,7 @@ data class IslandState(
     val wifiLabel: String = "",
     val bluetoothConnected: Boolean = false,
     val btDeviceName: String = "",
+    val btBatteryLevel: Int = -1,
     val btBatteryLeft: Int = -1,
     val btBatteryRight: Int = -1,
     val btBatteryCase: Int = -1,
@@ -222,6 +239,8 @@ data class IslandState(
     val quickDrawerOpen: Boolean = false,
     val eventSeq: Long = 0L,
     val dropletSeq: Long = 0L,
+    val liveActivityTuckSeq: Long = 0L,
+    val jellyBounceSeq: Long = 0L,
     val screenWakeSeq: Long = 0L,
     val unlockSeq: Long = 0L,
     val connEventType: String = "", // "wifi_on", "wifi_off", "bt_on", "bt_off"
