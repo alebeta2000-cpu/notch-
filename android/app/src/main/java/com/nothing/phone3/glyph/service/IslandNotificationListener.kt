@@ -519,7 +519,7 @@ class IslandNotificationListener : NotificationListenerService() {
                     eventSeq = it.eventSeq + 1L
                 )
             }
-            scheduleAutoHide(700L)
+            scheduleAutoHide(920L)
         }
 
         fun startPomodoro(minutes: Int = 25) {
@@ -752,27 +752,50 @@ class IslandNotificationListener : NotificationListenerService() {
             return pwd
         }
 
-        private fun aiPackagesMap(): Map<String, String> = linkedMapOf(
-            "gemini" to "com.google.android.apps.bard",
-            "chatgpt" to "com.openai.chatgpt",
-            "claude" to "com.anthropic.claude",
-            "perplexity" to "ai.perplexity.app.android",
-            "copilot" to "com.microsoft.copilot",
-            "deepseek" to "com.deepseek.chat",
-            "grok" to "ai.x.grok"
+        private fun aiPackageCandidates(): Map<String, List<String>> = linkedMapOf(
+            "gemini" to listOf("com.google.android.apps.bard", "com.google.android.apps.gemini"),
+            "chatgpt" to listOf("com.openai.chatgpt"),
+            "claude" to listOf("com.anthropic.claude"),
+            "perplexity" to listOf("ai.perplexity.app.android"),
+            "copilot" to listOf("com.microsoft.copilot"),
+            "deepseek" to listOf("com.deepseek.chat"),
+            "grok" to listOf("ai.x.grok"),
+            "meta" to listOf("com.meta.ai")
         )
 
+        fun getInstalledAIKeys(context: Context): Set<String> {
+            val pm = context.packageManager
+            val found = mutableSetOf<String>()
+            aiPackageCandidates().forEach { (key, pkgs) ->
+                if (pkgs.any { pkg ->
+                        try {
+                            pm.getLaunchIntentForPackage(pkg) != null
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                ) {
+                    found.add(key)
+                }
+            }
+            return found
+        }
+
         fun launchPreferredAI(context: Context): Boolean {
-            val map = aiPackagesMap()
+            val map = aiPackageCandidates()
             val pref = _islandState.value.settings.preferredAI.lowercase()
             val ordered = buildList {
                 if (pref != "auto") {
-                    map[pref]?.let { add(it) }
+                    map[pref]?.forEach { add(it) }
                 }
-                map.values.forEach { if (it !in this) add(it) }
+                map.values.flatten().forEach { if (it !in this) add(it) }
             }
             for (pkg in ordered) {
-                val launch = context.packageManager.getLaunchIntentForPackage(pkg)
+                val launch = try {
+                    context.packageManager.getLaunchIntentForPackage(pkg)
+                } catch (_: Exception) {
+                    null
+                }
                 if (launch != null) {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     try {
@@ -1825,6 +1848,34 @@ class IslandNotificationListener : NotificationListenerService() {
             scheduleAutoHide(5000L)
         } else {
             _islandState.update { it.copy(hasActiveMedia = true) }
+        }
+
+        // Respaldo para YouTube / Spotify si el metadata aún no trajo portada: leer desde notificaciones activas
+        if (coverArt == null) {
+            bgScope.launch {
+                val fallbackFromNotif = try {
+                    activeNotifications
+                        ?.firstOrNull { it.packageName == pkg }
+                        ?.notification
+                        ?.let { extractNotificationLargeIcon(it) }
+                } catch (_: Exception) {
+                    null
+                } ?: return@launch
+                val snap = activeMediaSnapshot
+                if (snap != null && snap.packageName == pkg && snap.title == title && snap.coverArt == null) {
+                    val patched = snap.copy(coverArt = fallbackFromNotif)
+                    activeMediaSnapshot = patched
+                    _islandState.update { st ->
+                        if (st.packageName == pkg && st.title == title && isMediaType(st.activeType)) {
+                            st.copy(coverArt = fallbackFromNotif)
+                        } else if (st.secondary?.packageName == pkg && st.secondary.title == title) {
+                            st.copy(secondary = st.secondary.copy(coverArt = fallbackFromNotif))
+                        } else {
+                            st
+                        }
+                    }
+                }
+            }
         }
     }
 

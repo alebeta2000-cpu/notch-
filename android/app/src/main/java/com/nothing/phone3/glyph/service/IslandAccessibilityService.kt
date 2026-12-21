@@ -33,6 +33,12 @@ class IslandAccessibilityService : AccessibilityService() {
         var currentForegroundPackage: String = ""
             private set
 
+        @Volatile
+        private var lastAppPackage: String = ""
+
+        @Volatile
+        private var lastGulpMs: Long = 0L
+
         private val labelCache = ConcurrentHashMap<String, String>()
         private val iconCache = ConcurrentHashMap<String, Bitmap>()
 
@@ -189,21 +195,29 @@ class IslandAccessibilityService : AccessibilityService() {
             IslandNotificationListener.clearTikTokIfActive()
         }
 
-        // 4. Efecto de gota estilo iPhone al cerrar una app (deslizar hacia arriba al inicio)
+        // 4. Efecto "se come la app" al ir a Recientes (para eliminarla) o deslizar hacia arriba al inicio
+        val isRecentsScreen = cls.contains("recents") || cls.contains("overview") || cls.contains("quickstep")
         val returnedHome = (pkg in LAUNCHER_PACKAGES || pkg.contains("launcher")) &&
             previousPkg.isNotBlank() &&
             previousPkg != pkg &&
             previousPkg !in IGNORED_LAUNCHER_PACKAGES &&
             !previousPkg.contains("launcher") &&
             !previousPkg.contains("inputmethod")
-        if (returnedHome) {
-            val prevLabel = resolveLabel(previousPkg)
-            val prevIcon = resolveAppIcon(previousPkg)
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        if ((returnedHome || (isRecentsScreen && lastAppPackage.isNotBlank())) && (nowMs - lastGulpMs) > 850L) {
+            val targetClosedPkg = if (returnedHome) previousPkg else lastAppPackage
+            lastGulpMs = nowMs
+            lastAppPackage = ""
+            val prevLabel = resolveLabel(targetClosedPkg)
+            val prevIcon = resolveAppIcon(targetClosedPkg)
             IslandNotificationListener.triggerAppCloseDroplet(prevLabel, prevIcon)
             return
         }
 
         // 5. Micro-animación con el icono real al abrir cualquier app (Facebook, WhatsApp, etc.)
+        if (pkg !in IGNORED_LAUNCHER_PACKAGES && !pkg.contains("launcher") && !pkg.contains("inputmethod")) {
+            lastAppPackage = rawPkg
+        }
         if (state.settings.showAppLaunchAnim &&
             pkg != previousPkg &&
             pkg !in IGNORED_LAUNCHER_PACKAGES &&

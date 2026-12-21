@@ -319,7 +319,8 @@ fun NothingIslandControlScreen() {
                         onRequestPhonePermission = {
                             phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
                         },
-                        onGoToBarTab = { selectedTab = 1 }
+                        onGoToBarTab = { selectedTab = 1 },
+                        onUpdate = update
                     )
 
                     1 -> DefaultBarTab(
@@ -469,8 +470,24 @@ private fun HomeTab(
     onOpenNotificationSettings: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onRequestPhonePermission: () -> Unit,
-    onGoToBarTab: () -> Unit
+    onGoToBarTab: () -> Unit,
+    onUpdate: ((IslandSettings) -> IslandSettings) -> Unit
 ) {
+    val homeCtx = LocalContext.current
+    val homeInstalledAIs = remember { IslandNotificationListener.getInstalledAIKeys(homeCtx) }
+    val aiDisplayNames = remember {
+        mapOf(
+            "gemini" to "Gemini",
+            "chatgpt" to "ChatGPT",
+            "claude" to "Claude",
+            "perplexity" to "Perplexity",
+            "copilot" to "Copilot",
+            "deepseek" to "DeepSeek",
+            "grok" to "Grok",
+            "meta" to "Meta AI"
+        )
+    }
+
     SectionCard(title = "Isla dinámica") {
         Text(
             text = when {
@@ -511,6 +528,41 @@ private fun HomeTab(
             shape = RoundedCornerShape(12.dp)
         ) {
             Text("Configurar como barra predeterminada →", color = NothingColors.OffWhite, fontSize = 12.sp)
+        }
+    }
+
+    SectionCard(title = "IA rápida en la isla") {
+        val detectedLabel = if (homeInstalledAIs.isNotEmpty()) {
+            "Detectadas: " + homeInstalledAIs.mapNotNull { aiDisplayNames[it] }.joinToString(", ")
+        } else {
+            "Ninguna detectada aún. Revisa que Gemini, ChatGPT o Claude estén instaladas."
+        }
+        Text(
+            text = detectedLabel,
+            color = if (homeInstalledAIs.isNotEmpty()) Color(0xFF86EFAC) else Color(0xFFFBBF24),
+            fontSize = 11.sp
+        )
+        ActionSelectorRow(
+            title = "Asistente al tocar el icono de IA",
+            options = listOf(
+                "auto" to "Auto",
+                "gemini" to "Gemini",
+                "chatgpt" to "ChatGPT",
+                "claude" to "Claude"
+            ),
+            selected = settings.preferredAI,
+            onSelect = { onUpdate { s -> s.copy(preferredAI = it) } }
+        )
+        OutlinedButton(
+            onClick = { IslandNotificationListener.launchPreferredAI(homeCtx) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        ) {
+            Text(
+                text = "Abrir ${aiDisplayNames[settings.preferredAI] ?: "IA automática"}",
+                color = NothingColors.OffWhite,
+                fontSize = 12.sp
+            )
         }
     }
 
@@ -1121,9 +1173,31 @@ private fun AppsTab(settings: IslandSettings, onUpdate: ((IslandSettings) -> Isl
 
     SectionCard(title = "Gestor de Inteligencia Artificial") {
         val aiCtx = LocalContext.current
+        val installedAIs = remember { IslandNotificationListener.getInstalledAIKeys(aiCtx) }
+        val aiLabels = remember {
+            mapOf(
+                "gemini" to "Gemini",
+                "chatgpt" to "ChatGPT",
+                "claude" to "Claude",
+                "perplexity" to "Perplexity",
+                "copilot" to "Copilot",
+                "deepseek" to "DeepSeek",
+                "grok" to "Grok",
+                "meta" to "Meta AI"
+            )
+        }
         Text(
             text = "Elige qué app de IA se abre al tocar el botón de IA en la isla:",
             color = NothingColors.MutedGray,
+            fontSize = 11.sp
+        )
+        Text(
+            text = if (installedAIs.isNotEmpty()) {
+                "● Detectadas: " + installedAIs.mapNotNull { aiLabels[it] }.joinToString(", ")
+            } else {
+                "○ Ninguna detectada en este dispositivo"
+            },
+            color = if (installedAIs.isNotEmpty()) Color(0xFF86EFAC) else Color(0xFFFBBF24),
             fontSize = 11.sp
         )
         ActionSelectorRow(
@@ -1148,12 +1222,24 @@ private fun AppsTab(settings: IslandSettings, onUpdate: ((IslandSettings) -> Isl
             selected = settings.preferredAI,
             onSelect = { onUpdate { s -> s.copy(preferredAI = it) } }
         )
+        ActionSelectorRow(
+            title = "Otros",
+            options = listOf(
+                "meta" to "Meta AI"
+            ),
+            selected = settings.preferredAI,
+            onSelect = { onUpdate { s -> s.copy(preferredAI = it) } }
+        )
         OutlinedButton(
             onClick = { IslandNotificationListener.launchPreferredAI(aiCtx) },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp)
         ) {
-            Text("Probar IA seleccionada", color = NothingColors.OffWhite, fontSize = 12.sp)
+            Text(
+                text = "Probar ${aiLabels[settings.preferredAI] ?: "IA automática"}",
+                color = NothingColors.OffWhite,
+                fontSize = 12.sp
+            )
         }
         SettingToggle("Mostrar animación cuando usas una IA", settings.allowAI) { onUpdate { s -> s.copy(allowAI = it) } }
         SettingToggle("Clima y pronóstico", settings.allowWeather) { onUpdate { s -> s.copy(allowWeather = it) } }

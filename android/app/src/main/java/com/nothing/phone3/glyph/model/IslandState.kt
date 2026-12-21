@@ -223,5 +223,8 @@ data class IslandState(
     val eventSeq: Long = 0L,
     val dropletSeq: Long = 0L,
     val screenWakeSeq: Long = 0L,
+    val unlockSeq: Long = 0L,
+    val connEventType: String = "", // "wifi_on", "wifi_off", "bt_on", "bt_off"
+    val connEventSeq: Long = 0L,
     val settings: IslandSettings = IslandSettings()
 )
