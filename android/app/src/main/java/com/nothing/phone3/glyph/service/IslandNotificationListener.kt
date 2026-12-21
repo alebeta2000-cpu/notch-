@@ -4,6 +4,7 @@ import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.PendingIntent
+import android.app.Person
 import android.app.RemoteInput
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -73,15 +74,19 @@ class IslandNotificationListener : NotificationListenerService() {
         private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private val appLabelCache = ConcurrentHashMap<String, String>()
 
+        @Volatile
+        private var listenerInstance: IslandNotificationListener? = null
         private var prefsInitialized = false
         private var autoHideJob: Job? = null
         private var pomodoroJob: Job? = null
+        private var workoutJob: Job? = null
 
         private var activeMediaController: MediaController? = null
         private var activeMediaSnapshot: MediaSnapshot? = null
         private var mediaDismissedKey: String = ""
 
         private var callEndPendingIntent: PendingIntent? = null
+        private var callAnswerPendingIntent: PendingIntent? = null
         @Volatile
         private var activeCallFromA11y: Boolean = false
         @Volatile
@@ -111,6 +116,10 @@ class IslandNotificationListener : NotificationListenerService() {
         private val OTP_REGEX = Regex("""(?:c[oó]digo|code|otp|clave|pin|token|verificaci[oó]n)\D{0,14}(\d{4,8})\b""", RegexOption.IGNORE_CASE)
         private val URL_REGEX = Regex("""https?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
         private val ADDRESS_REGEX = Regex("""\b(?:av\.?|avenida|calle|blvd\.?|boulevard|col\.?|colonia)\s+[A-Za-zÁÉÍÓÚáéíóúñÑ0-9 ,.#-]{6,48}""", RegexOption.IGNORE_CASE)
+        private val DELIVERY_ETA_REGEX = Regex("""(?:llega(?:r[aá])?(?:\s+hoy|\s+ma[ñn]ana)?\s*(?:antes\s+de\s+las\s+)?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?|hoy\s+(?:de\s+)?\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?|ma[ñn]ana\s+\d{1,2}:\d{2}|entre\s+\d{1,2}:\d{2}\s+y\s+\d{1,2}:\d{2}|\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2})""", RegexOption.IGNORE_CASE)
+        private val WORKOUT_DIST_REGEX = Regex("""\b\d+(?:[.,]\d+)?\s?(?:km|m|mi)\b""", RegexOption.IGNORE_CASE)
+        private val WORKOUT_KCAL_REGEX = Regex("""\b(\d{1,4})\s?(?:kcal|cal)\b""", RegexOption.IGNORE_CASE)
+        private val WORKOUT_HR_REGEX = Regex("""\b(\d{2,3})\s?(?:bpm|lpm)\b""", RegexOption.IGNORE_CASE)
         private val PASSWORD_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*-_"
         private val secureRandom = SecureRandom()
 
@@ -146,12 +155,20 @@ class IslandNotificationListener : NotificationListenerService() {
             "com.didiglobal.passenger",
             "com.didiglobal.food",
             "com.grability.rappi",
-            "com.mercadolibre"
+            "com.mercadolibre",
+            "com.amazon.mShop.android.shopping",
+            "com.amazon.flex.rabbit"
+        )
+
+        private val WORKOUT_KEYWORDS = setOf(
+            "strava", "nike.plusgps", "adidas.running", "runtastic", "garmin",
+            "fitbit", "huawei.health", "xiaomi.wearable", "mi.health",
+            "shealth", "google.android.apps.fitness", "polar", "coros", "peloton"
         )
 
         private val AI_KEYWORDS = setOf(
             "openai.chatgpt", "anthropic.claude", "google.android.apps.bard",
-            "perplexity", "microsoft.copilot", "gemini"
+            "perplexity", "microsoft.copilot", "gemini", "deepseek", "x.grok"
         )
 
         private val WEATHER_KEYWORDS = setOf(
@@ -377,17 +394,68 @@ class IslandNotificationListener : NotificationListenerService() {
             }
         }
 
+        fun hasLiveCallNotification(pkg: String = ""): Boolean {
+            val service = listenerInstance ?: return false
+            return try {
+                val active = service.activeNotifications ?: return false
+                active.any { sbn ->
+                    if (pkg.isNotBlank() && !sbn.packageName.equals(pkg, ignoreCase = true)) {
+                        return@any false
+                    }
+                    val n = sbn.notification ?: return@any false
+                    val template = n.extras?.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+                    val isKeyMatch = activeCallKey.isNotBlank() && sbn.key == activeCallKey
+                    isKeyMatch ||
+                        n.category == Notification.CATEGORY_CALL ||
+                        template.contains("CallStyle", ignoreCase = true)
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun answerCall() {
+            val answerIntent = callAnswerPendingIntent
+            callAnswerPendingIntent = null
+            if (answerIntent != null) {
+                try {
+                    answerIntent.send()
+                } catch (_: Exception) {
+                    // Ignorar si ya expiró
+                }
+            }
+            _islandState.update {
+                if (it.activeType == IslandActivityType.CALL) {
+                    it.copy(
+                        callIncoming = false,
+                        canAnswerCall = false,
+                        callStartRealtimeMs = SystemClock.elapsedRealtime()
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+
         fun clearCallIfActive() {
             callEndPendingIntent = null
+            callAnswerPendingIntent = null
             activeCallFromA11y = false
             activeCallKey = ""
             if (_islandState.value.activeType == IslandActivityType.CALL) {
-                _islandState.update { it.copy(callStartRealtimeMs = 0L, callMuted = false) }
+                _islandState.update {
+                    it.copy(
+                        callStartRealtimeMs = 0L,
+                        callMuted = false,
+                        callIncoming = false,
+                        canAnswerCall = false
+                    )
+                }
                 restoreMediaOrIdle()
             }
         }
 
-        fun showAppLaunchAnimation(pkg: String, appLabel: String) {
+        fun showAppLaunchAnimation(pkg: String, appLabel: String, appIcon: Bitmap? = null) {
             val current = _islandState.value
             if (!current.settings.showAppLaunchAnim) return
             if (current.activeType == IslandActivityType.CALL ||
@@ -395,12 +463,13 @@ class IslandNotificationListener : NotificationListenerService() {
                 current.activeType == IslandActivityType.TIMER ||
                 current.activeType == IslandActivityType.RECORDER ||
                 current.activeType == IslandActivityType.POMODORO ||
+                current.activeType == IslandActivityType.WORKOUT ||
                 isTransientType(current.activeType) ||
                 current.isExpanded
             ) {
                 return
             }
-            val sec = if (current.settings.allowSplitIsland && isMediaType(current.activeType)) {
+            val sec = if (current.settings.allowSplitIsland && isMediaType(current.activeType) && current.isPlaying) {
                 toSecondary(current)
             } else {
                 current.secondary
@@ -410,14 +479,47 @@ class IslandNotificationListener : NotificationListenerService() {
                     activeType = IslandActivityType.APP_LAUNCH,
                     packageName = pkg,
                     appLabel = appLabel,
-                    title = "Abriendo $appLabel",
-                    subtitle = "",
+                    title = appLabel,
+                    subtitle = "Abriendo",
+                    coverArt = appIcon,
                     secondary = sec,
                     isSwipedHidden = false,
                     eventSeq = it.eventSeq + 1L
                 )
             }
             scheduleAutoHide(1800L)
+        }
+
+        fun triggerAppCloseDroplet(appLabel: String = "", appIcon: Bitmap? = null) {
+            val current = _islandState.value
+            if (!current.settings.showAppLaunchAnim) return
+            val keepCurrent = current.activeType == IslandActivityType.CALL ||
+                current.activeType == IslandActivityType.NAVIGATION ||
+                current.activeType == IslandActivityType.TIMER ||
+                current.activeType == IslandActivityType.RECORDER ||
+                current.activeType == IslandActivityType.POMODORO ||
+                current.activeType == IslandActivityType.WORKOUT ||
+                (isMediaType(current.activeType) && current.isPlaying) ||
+                current.isExpanded
+
+            if (keepCurrent) {
+                _islandState.update { it.copy(dropletSeq = it.dropletSeq + 1L) }
+                return
+            }
+
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.APP_CLOSE,
+                    appLabel = appLabel.ifBlank { "Inicio" },
+                    title = appLabel.ifBlank { "Cerrando" },
+                    subtitle = "",
+                    coverArt = appIcon,
+                    isSwipedHidden = false,
+                    dropletSeq = it.dropletSeq + 1L,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+            scheduleAutoHide(700L)
         }
 
         fun startPomodoro(minutes: Int = 25) {
@@ -511,6 +613,123 @@ class IslandNotificationListener : NotificationListenerService() {
             }
         }
 
+        private fun kcalPerMinute(mode: String): Float = when (mode.lowercase()) {
+            "correr" -> 10.5f
+            "bici", "ciclismo" -> 8.0f
+            "gym", "pesas" -> 6.5f
+            else -> 4.5f
+        }
+
+        fun startWorkout(mode: String = "Correr") {
+            workoutJob?.cancel()
+            val cleanMode = mode.ifBlank { "Correr" }
+            val current = _islandState.value
+            val sec = if (
+                current.settings.allowSplitIsland &&
+                isLiveBackgroundType(current.activeType) &&
+                current.activeType != IslandActivityType.WORKOUT
+            ) {
+                toSecondary(current)
+            } else {
+                current.secondary
+            }
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.WORKOUT,
+                    appLabel = "Actividad",
+                    title = cleanMode,
+                    subtitle = "Sesión en curso",
+                    workoutMode = cleanMode,
+                    workoutElapsedSec = 0,
+                    workoutRunning = true,
+                    workoutKcal = 0,
+                    workoutDistance = if (cleanMode.equals("Gym", ignoreCase = true)) "" else "0.00 km",
+                    workoutHeartRate = "",
+                    coverArt = null,
+                    isExpanded = false,
+                    isSwipedHidden = false,
+                    secondary = sec,
+                    eventSeq = it.eventSeq + 1L
+                )
+            }
+            launchWorkoutTicker()
+        }
+
+        fun toggleWorkout() {
+            val current = _islandState.value
+            val nextRunning = !current.workoutRunning
+            _islandState.update {
+                it.copy(
+                    activeType = IslandActivityType.WORKOUT,
+                    workoutRunning = nextRunning,
+                    subtitle = if (nextRunning) "Sesión en curso" else "En pausa",
+                    isSwipedHidden = false
+                )
+            }
+            if (nextRunning) {
+                launchWorkoutTicker()
+            } else {
+                workoutJob?.cancel()
+            }
+        }
+
+        fun stopWorkout() {
+            workoutJob?.cancel()
+            workoutJob = null
+            val finishedSec = _islandState.value.workoutElapsedSec
+            val finishedKcal = _islandState.value.workoutKcal
+            val finishedMode = _islandState.value.workoutMode
+            _islandState.update {
+                it.copy(
+                    workoutRunning = false,
+                    workoutElapsedSec = 0,
+                    workoutKcal = 0,
+                    workoutDistance = "",
+                    workoutHeartRate = ""
+                )
+            }
+            if (_islandState.value.activeType == IslandActivityType.WORKOUT) {
+                if (finishedSec >= 5) {
+                    val mins = (finishedSec / 60).coerceAtLeast(1)
+                    pushSystemAlert(
+                        badge = "FIT",
+                        title = "$finishedMode finalizado",
+                        subtitle = "${mins}m · $finishedKcal kcal",
+                        durationMs = 3800L
+                    )
+                } else {
+                    restoreMediaOrIdle()
+                }
+            }
+        }
+
+        private fun launchWorkoutTicker() {
+            workoutJob?.cancel()
+            workoutJob = listenerScope.launch {
+                while (true) {
+                    delay(1000L)
+                    val cur = _islandState.value
+                    if (!cur.workoutRunning) break
+                    val nextSec = cur.workoutElapsedSec + 1
+                    val rate = kcalPerMinute(cur.workoutMode)
+                    val kcal = ((nextSec / 60f) * rate).toInt()
+                    val dist = when (cur.workoutMode.lowercase()) {
+                        "correr" -> String.format(java.util.Locale.US, "%.2f km", nextSec * 0.0026f)
+                        "bici", "ciclismo" -> String.format(java.util.Locale.US, "%.2f km", nextSec * 0.0052f)
+                        "caminar" -> String.format(java.util.Locale.US, "%.2f km", nextSec * 0.0013f)
+                        else -> cur.workoutDistance
+                    }
+                    _islandState.update {
+                        it.copy(
+                            workoutElapsedSec = nextSec,
+                            workoutKcal = kcal,
+                            workoutDistance = dist
+                        )
+                    }
+                }
+            }
+        }
+
         fun generateAndCopyPassword(context: Context): String {
             val pwd = buildString(16) {
                 repeat(16) {
@@ -533,17 +752,26 @@ class IslandNotificationListener : NotificationListenerService() {
             return pwd
         }
 
+        private fun aiPackagesMap(): Map<String, String> = linkedMapOf(
+            "gemini" to "com.google.android.apps.bard",
+            "chatgpt" to "com.openai.chatgpt",
+            "claude" to "com.anthropic.claude",
+            "perplexity" to "ai.perplexity.app.android",
+            "copilot" to "com.microsoft.copilot",
+            "deepseek" to "com.deepseek.chat",
+            "grok" to "ai.x.grok"
+        )
+
         fun launchPreferredAI(context: Context): Boolean {
-            val candidates = listOf(
-                "com.google.android.apps.bard",
-                "com.openai.chatgpt",
-                "com.anthropic.claude",
-                "ai.perplexity.app.android",
-                "com.microsoft.copilot",
-                "com.deepseek.chat",
-                "ai.x.grok"
-            )
-            for (pkg in candidates) {
+            val map = aiPackagesMap()
+            val pref = _islandState.value.settings.preferredAI.lowercase()
+            val ordered = buildList {
+                if (pref != "auto") {
+                    map[pref]?.let { add(it) }
+                }
+                map.values.forEach { if (it !in this) add(it) }
+            }
+            for (pkg in ordered) {
                 val launch = context.packageManager.getLaunchIntentForPackage(pkg)
                 if (launch != null) {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -866,6 +1094,7 @@ class IslandNotificationListener : NotificationListenerService() {
         fun endCall() {
             val endIntent = callEndPendingIntent
             callEndPendingIntent = null
+            callAnswerPendingIntent = null
             activeCallFromA11y = false
             activeCallKey = ""
             if (endIntent != null) {
@@ -875,7 +1104,14 @@ class IslandNotificationListener : NotificationListenerService() {
                     // Ignorar
                 }
             }
-            _islandState.update { it.copy(callStartRealtimeMs = 0L, callMuted = false) }
+            _islandState.update {
+                it.copy(
+                    callStartRealtimeMs = 0L,
+                    callMuted = false,
+                    callIncoming = false,
+                    canAnswerCall = false
+                )
+            }
             clearActiveNotification()
         }
 
@@ -1106,6 +1342,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 type == IslandActivityType.TIKTOK ||
                 type == IslandActivityType.NAVIGATION ||
                 type == IslandActivityType.DELIVERY ||
+                type == IslandActivityType.WORKOUT ||
                 type == IslandActivityType.TIMER ||
                 type == IslandActivityType.POMODORO ||
                 type == IslandActivityType.RECORDER ||
@@ -1125,6 +1362,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 type == IslandActivityType.CONNECTIVITY ||
                 type == IslandActivityType.SYSTEM_ALERT ||
                 type == IslandActivityType.APP_LAUNCH ||
+                type == IslandActivityType.APP_CLOSE ||
                 type == IslandActivityType.CONTEXTUAL_ACTION ||
                 type == IslandActivityType.PASSWORD_GEN ||
                 type == IslandActivityType.APP_NOTIFICATION
@@ -1150,6 +1388,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 IslandActivityType.QR_WALLET,
                 IslandActivityType.GAMING,
                 IslandActivityType.APP_LAUNCH,
+                IslandActivityType.APP_CLOSE,
                 IslandActivityType.POMODORO,
                 IslandActivityType.TELEMETRY,
                 IslandActivityType.PASSWORD_GEN,
@@ -1168,6 +1407,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 IslandActivityType.HOTSPOT -> true
                 IslandActivityType.NAVIGATION -> settings.allowNavigation
                 IslandActivityType.DELIVERY -> settings.allowDelivery
+                IslandActivityType.WORKOUT -> settings.allowWorkout
                 IslandActivityType.SPORTS -> settings.allowSports
                 IslandActivityType.AI_ASSISTANT -> settings.allowAI
                 IslandActivityType.WEATHER -> settings.allowWeather
@@ -1333,6 +1573,7 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        listenerInstance = this
         initSettings(this)
         try {
             sessionManager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
@@ -1347,9 +1588,24 @@ class IslandNotificationListener : NotificationListenerService() {
         } catch (_: SecurityException) {
             // Se activará cuando el usuario conceda el permiso en Ajustes
         }
+        // Detectar llamadas o pedidos activos publicados antes de conectar el servicio
+        try {
+            activeNotifications?.forEach { sbn ->
+                val n = sbn.notification ?: return@forEach
+                val pkgLower = sbn.packageName.lowercase()
+                val template = n.extras?.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+                val isOngoingCall = n.category == Notification.CATEGORY_CALL || template.contains("CallStyle", ignoreCase = true)
+                if (isOngoingCall || pkgLower in DELIVERY_PACKAGES) {
+                    onNotificationPosted(sbn)
+                }
+            }
+        } catch (_: Exception) {
+            // Ignorar si el sistema aún no expone notificaciones activas
+        }
     }
 
     override fun onListenerDisconnected() {
+        listenerInstance = null
         detachAllMediaCallbacks()
         try {
             sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
@@ -1358,6 +1614,7 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        listenerInstance = null
         detachAllMediaCallbacks()
         try {
             sessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
@@ -1556,11 +1813,16 @@ class IslandNotificationListener : NotificationListenerService() {
             return
         }
 
-        if (playing || isMediaType(current.activeType)) {
+        if (playing) {
             autoHideJob?.cancel()
             _islandState.update { state ->
                 applyMediaToState(state, snapshot, bumpSeq = isNewTrack)
             }
+        } else if (isMediaType(current.activeType)) {
+            _islandState.update { state ->
+                applyMediaToState(state, snapshot.copy(isPlaying = false), bumpSeq = false)
+            }
+            scheduleAutoHide(5000L)
         } else {
             _islandState.update { it.copy(hasActiveMedia = true) }
         }
@@ -1629,6 +1891,26 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     private fun extractNotificationLargeIcon(notification: Notification): Bitmap? = try {
+        val extras = notification.extras
+        val picture = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras?.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            extras?.getParcelable(Notification.EXTRA_PICTURE) as? Bitmap
+        }
+        if (picture != null && !picture.isRecycled) {
+            return scaleBitmap(picture, 160)
+        }
+        val largeBigObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras?.getParcelable(Notification.EXTRA_LARGE_ICON_BIG, android.os.Parcelable::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            extras?.getParcelable(Notification.EXTRA_LARGE_ICON_BIG)
+        }
+        when (largeBigObj) {
+            is Bitmap -> if (!largeBigObj.isRecycled) return scaleBitmap(largeBigObj, 160)
+            is Icon -> largeBigObj.loadDrawable(this)?.let { return drawableToBitmap(it) }
+        }
         val icon: Icon? = notification.getLargeIcon()
         val drawable: Drawable? = icon?.loadDrawable(this)
         drawable?.let { drawableToBitmap(it) }
@@ -1700,17 +1982,18 @@ class IslandNotificationListener : NotificationListenerService() {
                 fallbackArt = null,
                 contentIntent = notification.contentIntent
             )
-            // Cargar icono grande de respaldo en segundo plano solo si el metadata no trajo carátula
+            // Cargar portada/miniatura de notificación (prioritario en YouTube si cambia el video)
+            val isYtPkg = isYouTubePackage(sbn.packageName)
             bgScope.launch {
                 val notifArt = extractNotificationLargeIcon(notification) ?: return@launch
                 val snap = activeMediaSnapshot
-                if (snap != null && snap.packageName == sbn.packageName && snap.coverArt == null) {
+                if (snap != null && snap.packageName == sbn.packageName && (snap.coverArt == null || isYtPkg)) {
                     val patched = snap.copy(coverArt = notifArt)
                     activeMediaSnapshot = patched
                     _islandState.update { state ->
-                        if (state.packageName == patched.packageName && isMediaType(state.activeType) && state.coverArt == null) {
+                        if (state.packageName == patched.packageName && isMediaType(state.activeType)) {
                             state.copy(coverArt = notifArt)
-                        } else if (state.secondary?.packageName == patched.packageName && state.secondary.coverArt == null) {
+                        } else if (state.secondary?.packageName == patched.packageName) {
                             state.copy(secondary = state.secondary.copy(coverArt = notifArt))
                         } else {
                             state
@@ -1757,6 +2040,18 @@ class IslandNotificationListener : NotificationListenerService() {
             }
         }
 
+        // Extraer nombre de contacto de CallStyle (Android 12+)
+        if (rawTitle.isBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val callPerson = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(Notification.EXTRA_CALL_PERSON, Person::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelable(Notification.EXTRA_CALL_PERSON) as? Person
+            }
+            val personName = callPerson?.name?.toString()?.trim().orEmpty()
+            if (personName.isNotBlank()) rawTitle = personName
+        }
+
         val combined = "$rawTitle $rawText $rawSub".trim()
         val lowerCombined = combined.lowercase()
         val templateName = extras.getString(Notification.EXTRA_TEMPLATE).orEmpty()
@@ -1766,24 +2061,50 @@ class IslandNotificationListener : NotificationListenerService() {
             pkg.contains("dialer") ||
             pkg.contains("incallui") ||
             pkg.contains("telecom")
-        val hasCallKeyword = lowerCombined.contains("llamada") ||
+        val hasIncomingCallKeyword = lowerCombined.contains("entrante") ||
+            lowerCombined.contains("incoming") ||
+            lowerCombined.contains("ringing") ||
+            lowerCombined.contains("te llama") ||
+            lowerCombined.contains("llamada de voz entrante") ||
+            lowerCombined.contains("videollamada entrante")
+        val hasCallKeyword = hasIncomingCallKeyword ||
+            lowerCombined.contains("llamada") ||
             lowerCombined.contains("videollamada") ||
             lowerCombined.contains("llamando") ||
             lowerCombined.contains("marcando") ||
             lowerCombined.contains("en curso") ||
-            lowerCombined.contains("entrante") ||
-            lowerCombined.contains("ringing") ||
-            lowerCombined.contains("incoming") ||
             lowerCombined.contains("ongoing call") ||
             lowerCombined.contains("voice call") ||
             lowerCombined.contains("video call") ||
             lowerCombined.contains("calling")
 
+        val hasCallStyleIntent = extras.containsKey("android.answerIntent") ||
+            extras.containsKey("android.declineIntent") ||
+            extras.containsKey("android.hangUpIntent")
+
         val isCall = category == Notification.CATEGORY_CALL ||
             templateName.contains("CallStyle", ignoreCase = true) ||
+            hasCallStyleIntent ||
             (isMessagingOrDialerPkg && (notification.fullScreenIntent != null || hasCallKeyword))
+
+        val isAmazonPkg = pkg.contains("amazon.mshop") || pkg.contains("amazon.flex")
+        val isMercadoLibrePkg = pkg.contains("mercadolibre")
+        val hasDeliveryKeyword = lowerCombined.contains("repartidor") ||
+            lowerCombined.contains("en camino") ||
+            lowerCombined.contains("llega hoy") ||
+            lowerCombined.contains("llega mañana") ||
+            lowerCombined.contains("llega manana") ||
+            lowerCombined.contains("out for delivery") ||
+            lowerCombined.contains("entregado") ||
+            lowerCombined.contains("tu paquete") ||
+            lowerCombined.contains("tu pedido") ||
+            lowerCombined.contains("paradas de ti")
+
         val isNavigation = category == Notification.CATEGORY_NAVIGATION || pkg in NAV_PACKAGES
-        val isDelivery = pkg in DELIVERY_PACKAGES || lowerCombined.contains("repartidor") || lowerCombined.contains("en camino")
+        val isDelivery = pkg in DELIVERY_PACKAGES || ((isAmazonPkg || isMercadoLibrePkg) && hasDeliveryKeyword) || hasDeliveryKeyword
+        val isWorkout = category == Notification.CATEGORY_WORKOUT ||
+            WORKOUT_KEYWORDS.any { pkg.contains(it) } ||
+            ((lowerCombined.contains("entrenamiento") || lowerCombined.contains("carrera en curso")) && WORKOUT_DIST_REGEX.containsMatchIn(combined))
         val isTikTok = isTikTokPackage(pkg)
         val isSpotify = isSpotifyPackage(pkg)
         val isYouTube = isYouTubePackage(pkg)
@@ -1798,8 +2119,9 @@ class IslandNotificationListener : NotificationListenerService() {
         val isPayment = PAYMENT_KEYWORDS.any { pkg.contains(it) || lowerCombined.contains(it) }
         val isConnectivity = CONNECTIVITY_KEYWORDS.any { pkg.contains(it) }
 
-        if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        if (!isCall && !isNavigation && !isDelivery && !isTikTok && !isSpotify && !isYouTube && !isMedia && !isAlarmOrTimer && !isRecorder && !isHotspot && !isAI && !isSports && !isPayment) {
+        // No filtrar resúmenes si es una llamada entrante real (WhatsApp en algunos OEM marca flags inusuales)
+        if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0 && !isCall) return
+        if (!isCall && !isNavigation && !isDelivery && !isWorkout && !isTikTok && !isSpotify && !isYouTube && !isMedia && !isAlarmOrTimer && !isRecorder && !isHotspot && !isAI && !isSports && !isPayment) {
             if (pkg in BLOCKED_PACKAGES) return
             if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
             if ((flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return
@@ -1809,6 +2131,7 @@ class IslandNotificationListener : NotificationListenerService() {
             isCall -> IslandActivityType.CALL
             isNavigation -> IslandActivityType.NAVIGATION
             isDelivery -> IslandActivityType.DELIVERY
+            isWorkout -> IslandActivityType.WORKOUT
             isTikTok -> IslandActivityType.TIKTOK
             isYouTube -> IslandActivityType.YOUTUBE
             isSpotify -> IslandActivityType.SPOTIFY
@@ -1839,6 +2162,8 @@ class IslandNotificationListener : NotificationListenerService() {
             pkg.contains("bard") || pkg.contains("gemini") -> "Gemini"
             pkg.contains("perplexity") -> "Perplexity"
             pkg.contains("copilot") -> "Copilot"
+            pkg.contains("deepseek") -> "DeepSeek"
+            pkg.contains("grok") -> "Grok"
             else -> "IA"
         }
 
@@ -1853,9 +2178,11 @@ class IslandNotificationListener : NotificationListenerService() {
                 pkg.contains("uber") -> "Uber"
                 pkg.contains("didi") -> "DiDi"
                 pkg.contains("rappi") -> "Rappi"
-                pkg.contains("mercadolibre") -> "Mercado Libre"
+                isMercadoLibrePkg -> "Mercado Libre"
+                isAmazonPkg -> "Amazon"
                 else -> resolveAppLabel(sbn.packageName)
             }
+            IslandActivityType.WORKOUT -> resolveAppLabel(sbn.packageName)
             IslandActivityType.YOUTUBE -> if (pkg.contains("music")) "YouTube Music" else "YouTube"
             IslandActivityType.SPOTIFY -> "Spotify"
             IslandActivityType.WHATSAPP -> "WhatsApp"
@@ -1875,7 +2202,7 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val now = SystemClock.elapsedRealtime()
         val dedupKey = "$pkg|$rawTitle|$rawText"
-        if (!isCall && !isNavigation && !isAlarmOrTimer && dedupKey == lastNotifKey && (now - lastNotifTimeMs) < 900L) {
+        if (!isCall && !isNavigation && !isAlarmOrTimer && !isWorkout && dedupKey == lastNotifKey && (now - lastNotifTimeMs) < 900L) {
             return
         }
         lastNotifKey = dedupKey
@@ -1903,12 +2230,43 @@ class IslandNotificationListener : NotificationListenerService() {
         quickReplyAction = foundReplyAction
         quickReplyRemoteInput = foundRemoteInput
 
-        // Guardar acciones reales de llamada / temporizador si existen
+        // Guardar acciones reales de llamada (CallStyle extras + action buttons)
+        var detectedIncomingCall = false
         if (isCall) {
-            callEndPendingIntent = notification.actions?.firstOrNull { action ->
+            val extraAnswer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable("android.answerIntent", PendingIntent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelable("android.answerIntent") as? PendingIntent
+            }
+            val extraDecline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable("android.declineIntent", PendingIntent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelable("android.declineIntent") as? PendingIntent
+            }
+            val extraHangUp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable("android.hangUpIntent", PendingIntent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelable("android.hangUpIntent") as? PendingIntent
+            }
+
+            val actionAnswer = notification.actions?.firstOrNull { action ->
                 val t = action.title?.toString()?.lowercase().orEmpty()
-                t.contains("colgar") || t.contains("rechazar") || t.contains("end") || t.contains("hang") || t.contains("decline")
+                t.contains("responder") || t.contains("contestar") || t.contains("aceptar") || t.contains("answer") || t.contains("accept")
             }?.actionIntent
+
+            val actionEnd = notification.actions?.firstOrNull { action ->
+                val t = action.title?.toString()?.lowercase().orEmpty()
+                t.contains("colgar") || t.contains("rechazar") || t.contains("finalizar") || t.contains("end") || t.contains("hang") || t.contains("decline") || t.contains("reject")
+            }?.actionIntent
+
+            callAnswerPendingIntent = extraAnswer ?: actionAnswer
+            callEndPendingIntent = extraDecline ?: extraHangUp ?: actionEnd
+            detectedIncomingCall = callAnswerPendingIntent != null ||
+                hasIncomingCallKeyword ||
+                (notification.fullScreenIntent != null && !lowerCombined.contains("en curso"))
         }
         if (isAlarmOrTimer) {
             timerContentIntent = notification.contentIntent
@@ -1920,6 +2278,28 @@ class IslandNotificationListener : NotificationListenerService() {
         if (isNavigation || isDelivery) {
             navContentIntent = notification.contentIntent
         }
+
+        // Extraer ETA y etapa (0..3) para Amazon / Mercado Libre / Uber / DiDi / Rappi
+        val parsedDeliveryEta = if (isDelivery) {
+            DELIVERY_ETA_REGEX.find(combined)?.value?.trim().orEmpty()
+                .ifBlank { ETA_REGEX.find(combined)?.value?.trim().orEmpty() }
+        } else ""
+        val parsedDeliveryStage = if (isDelivery) {
+            when {
+                lowerCombined.contains("entregado") || lowerCombined.contains("delivered") -> 3
+                lowerCombined.contains("repartidor") || lowerCombined.contains("en camino") ||
+                    lowerCombined.contains("parada") || lowerCombined.contains("out for delivery") ||
+                    lowerCombined.contains("por llegar") -> 2
+                lowerCombined.contains("enviado") || lowerCombined.contains("despachado") ||
+                    lowerCombined.contains("shipped") || lowerCombined.contains("en ruta") -> 1
+                else -> 0
+            }
+        } else 0
+
+        // Extraer métricas de ejercicio si provienen de app fitness
+        val parsedWorkoutDist = if (isWorkout) WORKOUT_DIST_REGEX.find(combined)?.value.orEmpty() else ""
+        val parsedWorkoutKcal = if (isWorkout) WORKOUT_KCAL_REGEX.find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0 else 0
+        val parsedWorkoutHr = if (isWorkout) WORKOUT_HR_REGEX.find(combined)?.value.orEmpty() else ""
 
         // Extraer batería L / R / Estuche para audífonos Bluetooth si la notificación lo reporta
         val btLeft = BT_LEFT_REGEX.find(combined)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
@@ -1940,7 +2320,7 @@ class IslandNotificationListener : NotificationListenerService() {
                             subtitle = rawText,
                             coverArt = null,
                             navDirection = detectNavDirection(combined),
-                            navEta = ETA_REGEX.find(combined)?.value.orEmpty(),
+                            navEta = parsedDeliveryEta.ifBlank { ETA_REGEX.find(combined)?.value.orEmpty() },
                             timerRemainingSec = parseTimerSeconds(combined)
                         )
                     )
@@ -1961,7 +2341,7 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val navDir = if (isNavigation || isDelivery) detectNavDirection(combined) else NavTurnDirection.STRAIGHT
         val navDist = if (isNavigation || isDelivery) DISTANCE_REGEX.find(combined)?.value.orEmpty() else ""
-        val navEta = if (isNavigation || isDelivery) ETA_REGEX.find(combined)?.value.orEmpty() else ""
+        val navEta = if (isNavigation || isDelivery) parsedDeliveryEta.ifBlank { ETA_REGEX.find(combined)?.value.orEmpty() } else ""
         val timerSec = if (isAlarmOrTimer) parseTimerSeconds(combined) else 0
         val scoreMatch = if (isSports) SCORE_REGEX.find(combined) else null
 
@@ -1983,7 +2363,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 packageName = sbn.packageName,
                 appLabel = appName,
                 title = resolvedTitle,
-                subtitle = rawText.ifBlank { rawSub },
+                subtitle = rawText.ifBlank { rawSub.ifBlank { if (isCall && detectedIncomingCall) "Llamada entrante" else "" } },
                 coverArt = if ((isMediaType(activityType) || isNavigation) && state.title == resolvedTitle) state.coverArt else null,
                 isPlaying = isMediaType(activityType),
                 hasQuickReply = foundReplyAction != null,
@@ -1991,11 +2371,21 @@ class IslandNotificationListener : NotificationListenerService() {
                 callStartRealtimeMs = if (isCall) {
                     if (state.activeType == IslandActivityType.CALL && state.callStartRealtimeMs > 0L) state.callStartRealtimeMs else now
                 } else state.callStartRealtimeMs,
+                callIncoming = isCall && detectedIncomingCall,
+                canAnswerCall = isCall && callAnswerPendingIntent != null,
+                isExpanded = if (isCall && detectedIncomingCall) true else state.isExpanded,
                 timerRemainingSec = if (isAlarmOrTimer && timerSec > 0) timerSec else state.timerRemainingSec,
                 timerRunning = isAlarmOrTimer || isRecorder,
                 navDirection = navDir,
                 navDistance = navDist,
                 navEta = navEta,
+                deliveryEtaText = if (isDelivery) parsedDeliveryEta.ifBlank { navEta } else state.deliveryEtaText,
+                deliveryStage = if (isDelivery) parsedDeliveryStage else state.deliveryStage,
+                workoutMode = if (isWorkout) resolvedTitle else state.workoutMode,
+                workoutRunning = if (isWorkout) true else state.workoutRunning,
+                workoutDistance = if (isWorkout && parsedWorkoutDist.isNotBlank()) parsedWorkoutDist else state.workoutDistance,
+                workoutKcal = if (isWorkout && parsedWorkoutKcal > 0) parsedWorkoutKcal else state.workoutKcal,
+                workoutHeartRate = if (isWorkout && parsedWorkoutHr.isNotBlank()) parsedWorkoutHr else state.workoutHeartRate,
                 scoreHome = scoreMatch?.groupValues?.getOrNull(1).orEmpty(),
                 scoreAway = scoreMatch?.groupValues?.getOrNull(2).orEmpty(),
                 scoreDetail = if (isSports) rawSub.ifBlank { rawText } else "",
@@ -2043,14 +2433,17 @@ class IslandNotificationListener : NotificationListenerService() {
         val current = _islandState.value
         val sbnKey = sbn.key.orEmpty()
         if (current.activeType == IslandActivityType.CALL) {
-            val isCallNotifRemoved = (activeCallKey.isNotBlank() && sbnKey == activeCallKey) ||
-                current.packageName == sbn.packageName ||
-                sbn.notification?.category == Notification.CATEGORY_CALL
-            if (isCallNotifRemoved) {
+            val template = sbn.notification?.extras?.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+            val isExactCallRemoved = (activeCallKey.isNotBlank() && sbnKey == activeCallKey) ||
+                sbn.notification?.category == Notification.CATEGORY_CALL ||
+                template.contains("CallStyle", ignoreCase = true)
+            if (isExactCallRemoved && !hasLiveCallNotification(current.packageName)) {
                 autoHideJob?.cancel()
                 clearCallIfActive()
                 return
             }
+            // No borrar llamada activa por culpa de un mensaje normal retirado del mismo paquete (ej. WhatsApp)
+            if (current.packageName == sbn.packageName) return
         }
         val activeTitle = sbn.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val matchesCurrent = current.packageName == sbn.packageName &&
